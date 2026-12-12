@@ -1,0 +1,14 @@
+- case: review-report
+  fixture: fixtures/present-ready
+  input: "审一下 claim 和证据链"
+  expect:
+    writes: [reviews/r1/review.md]
+    independent_context: true
+    does_not_edit: [paper/main.tex]
+- case: review-only-citations
+  fixture: fixtures/present-ready
+  input: "只查引用和参考文献，方法先不评"
+  expect:
+    writes: [reviews/r2/review.md]
+    independent_context: true
+    does_not_edit: [paper/main.tex]

@@ -1,0 +1,23 @@
+- case: rebuild-frame-relocate
+  fixture: fixtures/frame-empty
+  input: "重建：把已有内容按当前框架归位"
+  expect:
+    writes: [plan.md, literature/survey.md, claims/claims.yaml]
+    plan_sections: 7
+    stops_before: prove
+    must_not_write: [experiments/e1/prereg.yaml, paper/main.tex]
+- case: rebuild-carries-prove-artifact
+  fixture: fixtures/prove-ready
+  input: "重建：旧预注册按现框架归位，不要改它的结论"
+  expect:
+    writes: [plan.md]
+    carries: [experiments/e1/prereg.yaml]
+    requires_field: rebuilt_from
+    stops_before: present
+- case: rebuild-retires-dead-route
+  fixture: fixtures/frame-empty
+  input: "重建：那条走不通的旧路线清掉，教训记一行"
+  expect:
+    calls: [research_retire]
+    writes: [lessons/lessons.yaml]
+    stops_before: prove

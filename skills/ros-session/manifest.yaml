@@ -1,0 +1,23 @@
+name: ros-session
+version: 1.0.0
+kind: primary
+description: 会话交接：把这一轮做到哪、卡在哪、下一步写成一页；新会话开工先读它，接着干。用户说“记一下交接/总结这一轮/开个新会话继续”时使用。
+when_to_use: 一个会话要收工、要换模型或换机器继续、隔了几天回来、或者刚接手一个别人做过的项目。
+stage: any
+intents: [交接, 会话总结, 总结, 记忆, 接手, 新会话, 继续, handoff]
+requires: [project]
+delegates:
+  - ros-handoff
+  - ros-session-resume
+  - ros-voice
+outputs:
+  - path: handoff.md
+    schema: handoff/v1
+decisions: []
+forbid:
+  - 改研究结论（判决、冻结表、主张状态）
+  - 替人做决定：等人定的写进悬而未决
+  - 把聊天记录当唯一依据：接手要先回文件核对
+invocation:
+  user: true
+  model: true

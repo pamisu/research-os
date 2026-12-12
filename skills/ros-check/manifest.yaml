@@ -1,0 +1,22 @@
+name: ros-check
+version: 1.0.0
+kind: primary
+description: 人读的文字体检：文风、术语、句长，只在人敲命令时跑，默认不调用子智能体；出“原文 → 问题 → 改法”的清单，不改文件。用户说“查文风/检查术语/读起来累不累/通读一遍”时使用。
+when_to_use: 交稿前、改完一大段之后、有人说某份文件读不下去，或者想确认术语没有自造。
+stage: any
+intents: [检查, 文风, 术语, 校对, 通读, 措辞, clarity, style, proofread]
+requires: [project]
+read_only: true
+delegates:
+  - ros-voice
+outputs: []
+decisions: []
+forbid:
+  - 写任何合同文件：这一回合只读，写工具会拒绝
+  - 改 stage、跑实验、清退路线
+  - 把“建议加强文风”当 issue
+  - 只报前三条、不说总数
+  - 评价研究内容
+invocation:
+  user: true
+  model: true

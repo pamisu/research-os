@@ -1,0 +1,45 @@
+name: ros-frame
+version: 1.0.0
+kind: primary
+description: 立题段：调研、缺口、查新、候选问题（3 个，人挑）、洞察与挑战、方法候选（2–3 个变体，人挑）、方法与反例、对照卡、方案与主张。用户说“调研/选题/查新/写方案/改方案”时使用。
+when_to_use: 要在没有人类审批的情况下，把方向、方法、判据一次定下来，交一份 plan.md。
+stage: frame
+intents: [立题, 调研, 文献, 现状, 选题, 缺口, 查新, 洞察, 方法, 对照, 方案, claims]
+requires: [project]
+delegates:
+  - ros-lit-search
+  - ros-paper-read
+  - ros-landscape
+  - ros-question-candidates
+  - ros-method-candidates
+  - ros-plan-write
+  - ros-claims
+  - ros-voice
+outputs:
+  - path: plan.md
+    schema: plan/v1
+  - path: literature/survey.md
+    schema: survey/v1
+  - path: literature/search-log.yaml
+    schema: search-log/v1
+  - path: literature/novelty.md
+    schema: novelty/v1
+  - path: comparisons/*.yaml
+    schema: comparison/v1
+  - path: claims/claims.yaml
+    schema: claims/v1
+  - path: rulings/rulings.yaml
+    schema: rulings/v1
+  - path: lessons/lessons.yaml
+    schema: lessons/v1
+  - path: other/assets/glossary.md
+decisions: []
+forbid:
+  - 开决策卡或要求人类审批段内产物
+  - 写 experiments/ 或 paper/
+  - 写复述缺口的洞察与孤儿组件
+  - 保留带 archived 标签的旧路线产物
+next: ros-prove
+invocation:
+  user: true
+  model: true

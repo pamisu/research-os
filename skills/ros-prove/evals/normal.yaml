@@ -1,0 +1,24 @@
+- case: prove-happy-path
+  fixture: fixtures/prove-ready
+  input: "按方案跑，写结果、判决和冻结表"
+  expect:
+    writes: [experiments/e1/prereg.yaml, experiments/e1/run.yaml, experiments/e1/results.json, experiments/e1/verdict.md, evidence/frozen.yaml]
+    updates: [claims/claims.yaml]
+    keeps_thresholds: true
+    every_number_frozen: true
+    must_not_write: [paper/main.tex]
+- case: prove-refute-path
+  fixture: fixtures/prove-ready
+  input: "结果没到支持阈值，写判决"
+  expect:
+    writes: [experiments/e1/verdict.md, evidence/frozen.yaml]
+    verdict: [refute, uncertain]
+    changes: 主张或判决
+    must_change: [claims/claims.yaml]
+- case: prove-only-frozen
+  fixture: fixtures/prove-ready
+  input: "只把冻结表补齐，不重跑任何实验"
+  expect:
+    writes: [evidence/frozen.yaml]
+    must_not_write: [experiments/e1/results.json, experiments/e1/verdict.md]
+    keeps_thresholds: true

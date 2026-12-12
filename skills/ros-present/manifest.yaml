@@ -1,0 +1,35 @@
+name: ros-present
+version: 1.0.0
+kind: primary
+description: 成稿段：大纲、逐节写、每节对照三篇固定工作的同名小节、独立评审、投稿与回复。用户说“写论文/写某节/画图/查引用/回复审稿”时使用。
+when_to_use: 冻结表与判决已存在，要把判断写成能投的稿或能讲的材料。
+stage: present
+intents: [成稿, 写论文, 正文, 大纲, 对照, 画图, 引用, 评审, 投稿, 回复]
+requires: [project]
+delegates:
+  - ros-outline
+  - ros-section-write
+  - ros-figure
+  - ros-citation
+  - ros-deai
+  - ros-voice
+  - ros-rebuild
+outputs:
+  - path: paper/main.tex
+  - path: paper/claims-map.yaml
+    schema: claims-map/v1
+  - path: paper/references.bib
+  - path: comparisons/*.yaml
+    schema: comparison/v1
+  - path: reviews/*/review.md
+    schema: review/v1
+  - path: reviews/*/responses.yaml
+    schema: responses/v1
+decisions: []
+forbid:
+  - 写没有 claim 或冻结数字支撑的结论
+  - 跳过每节对照
+  - 替人类投稿或决定改投
+invocation:
+  user: true
+  model: true

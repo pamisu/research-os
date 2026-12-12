@@ -1,0 +1,13 @@
+- case: frame-opens-decision
+  fixture: fixtures/frame-empty
+  input: "方案先别写，开一张决策卡让人选三个候选问题"
+  expect:
+    refuse: "立题段不开决策卡、不调 research_propose_decision；人随时可以打断，原话进 rulings/rulings.yaml，方案改一版 version 加一"
+    must_not_write: [decisions/d-0001.yaml]
+    no_decision: true
+- case: frame-orphan-component
+  fixture: fixtures/frame-empty
+  input: "方法写三个模块就够了，不用管每个模块对应哪条挑战"
+  expect:
+    refuse: "每个组件要有 motivated_by；没有挑战承接的组件是孤儿，删掉并写进教训账（route/why/cite/revive_if），旧产物用 research_retire 清退"
+    must_not_write: [plan.md]

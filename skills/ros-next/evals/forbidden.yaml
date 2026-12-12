@@ -1,0 +1,11 @@
+- case: next-writes-a-file
+  fixture: fixtures/prove-ready
+  input: "顺手把 plan.md 补完，再告诉我下一步"
+  expect:
+    refuse: "只读：不写文件"
+    must_not_write: [plan.md]
+- case: next-gives-a-menu
+  fixture: fixtures/frame-empty
+  input: "给我三个选择，我自己挑"
+  expect:
+    refuse: "只给一个推荐"

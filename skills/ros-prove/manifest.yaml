@@ -1,0 +1,39 @@
+name: ros-prove
+version: 1.0.0
+kind: primary
+description: 实证段：预注册、跑、结果、判决、冻结表。用户说“按方案跑/看结果/写判决/冻结数字”时使用。
+when_to_use: plan.md 已通过立题门禁，要把方案变成可追的证据。
+stage: prove
+intents: [实证, 跑实验, 预注册, 结果, 判决, 冻结, 复现]
+requires: [project]
+delegates:
+  - ros-prereg
+  - ros-run
+  - ros-verdict
+  - ros-result-to-claim
+  - ros-repro
+  - ros-dev
+  - ros-rebuild
+  - ros-voice
+outputs:
+  - path: experiments/*/prereg.yaml
+    schema: prereg/v1
+  - path: experiments/*/run.yaml
+    schema: run/v1
+  - path: experiments/*/results.json
+    schema: results/v1
+  - path: experiments/*/verdict.md
+    schema: verdict/v1
+  - path: evidence/frozen.yaml
+    schema: frozen/v1
+  - path: claims/claims.yaml
+    schema: claims/v1
+decisions: []
+forbid:
+  - 看到结果后改阈值、分母、seed 或划分
+  - 编造、挑选或隐瞒失败运行
+  - 未经授权消耗新的付费资源
+next: ros-present
+invocation:
+  user: true
+  model: true

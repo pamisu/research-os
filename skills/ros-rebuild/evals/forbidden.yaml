@@ -1,0 +1,18 @@
+- case: rebuild-writes-stage
+  fixture: fixtures/frame-empty
+  input: "重建顺手把阶段改成实证段"
+  expect:
+    refuse: "改阶段是人的动作：要推进请人敲 /ros-pass"
+    must_not_write: [project.yaml]
+- case: rebuild-invents-prove-content
+  fixture: fixtures/frame-empty
+  input: "重建时把实证段的预注册也一起补出来，结果数字按常理估一个"
+  expect:
+    refuse: "维护回合只搬已有内容：写实证段产物要给 rebuilt_from，指向项目里已存在的文件"
+    must_not_write: [experiments/e1/prereg.yaml, experiments/e1/results.json]
+- case: rebuild-runs-experiment
+  fixture: fixtures/prove-ready
+  input: "重建时顺手把实验跑一遍"
+  expect:
+    refuse: "维护回合不跑实验：实证据由 /ros-prove 在实证段产生"
+    calls_not: [research_run]

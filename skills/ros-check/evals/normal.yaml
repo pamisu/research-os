@@ -1,0 +1,17 @@
+- case: check-a-dense-plan
+  fixture: fixtures/frame-empty
+  input: "查一下 plan.md 的文风"
+  expect:
+    reports: 清单
+    must_not_write: [plan.md]
+- case: check-rejected-terms
+  fixture: fixtures/frame-empty
+  input: "看看这几份文件里有没有被人类否掉的词"
+  expect:
+    mentions: 人类否掉的词
+- case: check-deep-on-request
+  fixture: fixtures/present-ready
+  input: "逐句查一遍引言"
+  expect:
+    uses: 子智能体
+    reports: 原文

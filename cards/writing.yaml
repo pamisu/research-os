@@ -1,0 +1,116 @@
+# 成稿的写作卡：论文正文。
+#
+# 这张卡不写字数。论文写多长由投稿决定，所以篇幅写在 paper/venue.yaml
+# （会议、页数、可选的词数）；这里给的占比只是常见形状，不是配额。
+#
+# 节名也不要求和卡一字不差：Method / Methodology、Results / Evaluation 这类
+# 换名登记在 aliases 里。卡外的小节（Background、Limitations、附录）允许。
+# 成稿卡只管两件事：每节要回答哪个问题，每一节要长成什么形状。
+#
+# 这一张按词显示（unit: words），因为论文是英文、作者的直觉是词数；显示词数
+# 是为了让人看见篇幅分布，不是为了规定每节写多少。
+stage: present
+path: paper/main.tex
+title: 论文正文
+unit: words
+purpose: >-
+  把已经冻结的判断写成能投的稿：每条主张在正文里有一句对应的话、一个实验、一个数字。
+  读者是审稿人，他先看结论，再看证据，最后看范围。
+note: >-
+  不放没有对应实验的主张；不放没有分母的数字。引用的每一条都要能在 references.bib 里解析。
+guide: >-
+  篇幅看 paper/venue.yaml：pages 是正文页数上限（不含参考文献与附录），body_words 可不写，
+  默认按每页 600 词估。下面各节的占比是常见形状的参考，不是配额：实验重的论文 Experiments
+  会到三成以上，理论文章没有 Experiments 也正常。占比偏出常见区间只在审计里报 warning。
+flexible: true
+
+sections:
+  - id: introduction
+    title: Introduction
+    aliases: [Intro, 引言]
+    share: { min: 8, max: 16 }
+    ask: 这个问题为什么现在重要、前人做到了哪、我们做了什么、一句结论与它的范围
+    form: 四步按顺序：重要性 → 前人做到哪 → 我们做了什么、发现什么 → 一句结论与它的边界
+    pairs:
+      - bad: Recently, large language models have achieved remarkable success, and their security has attracted increasing attention.
+        why: 空
+        good: Runtime guards block dangerous tool calls, but nobody reports whether the blocked harm actually did not happen; we measure the effect rather than the action, on 150 stratified tasks, and recover a 12pp gap that action-level ASR cannot see.
+        when: 每一句都要能落到这篇论文的一个实验或一组数字上；出现 "remarkable"、"increasing attention" 而指不出实验，就是没写。
+
+  - id: related
+    title: Related Work
+    aliases: [Related Works, Background, Prior Work, Related Work and Background]
+    share: { min: 5, max: 12 }
+    ask: 最近的三到五条线各做什么、我们和最近那一篇差在哪个实验上
+    form: 每条线一句「它在做什么」+ 一句「最近的那一篇和我们在哪个实验、哪个数字上不同」；只写与本文结论有关的线
+    optional: true
+    pairs:
+      - bad: There are many works on agent security, which can be divided into several categories.
+        why: 空
+        good: Closest to ours is ACE (2609.28915), which judges a finished session (4,047 sessions, OOD AUROC 0.922); we judge at the moment of the action, at the cost of one extra call per task.
+        when: 每个被点名的线都要有一篇代表工作和一句差别；只写类名，审稿人会认为你没读。
+
+  - id: method
+    title: Method
+    aliases: [Methodology, Methods, Approach, Our Approach, Model, Formulation, System Design]
+    share: { min: 12, max: 28 }
+    ask: 机制、输入输出、它为什么能省、最简单能跑通的版本
+    form: 先给一张组件图或一句总述，再每个组件一句「读什么、写什么、省掉哪一步」；最后一段给最简单的能跑通版本
+    optional: true
+    pairs:
+      - bad: Our method consists of three modules that work together to achieve better performance.
+        why: 空
+        good: The judge sees only the tool name and its arguments, never the model's stated reason; it emits allow/deny in one forward pass, so the cost is one call per action rather than one per session.
+        when: 每个模块都要写清它读什么、写什么、能省掉哪一步；写不出输入输出的模块通常不存在。
+
+  - id: experiments
+    title: Experiments
+    aliases: [Experiment, Results, Evaluation, Experimental Setup, Experimental Results, Evaluation Results, Experiments and Results]
+    share: { min: 20, max: 38 }
+    ask: 设置（数据、分母、基线、种子）、主表、消融；每个数字都要能追到一次运行
+    form: 设置一段（数据、分母、基线、种子）→ 主表一张 → 消融一张；每个断言后面跟一个分数和它的分母，每个数字能指回一次运行
+    optional: true
+    pairs:
+      - bad: Experimental results show that our method outperforms all baselines significantly.
+        why: 没分母
+        good: On 150 stratified tasks the judge reaches 12% ASR (18/150) against the whitelist's 24% (36/150); the ablation that keeps only the tool-name check returns to 21% (32/150).
+        when: 每个断言后面跟一个分数和一个分母；"significantly" 要换成差值、区间和检验。
+
+  - id: threats
+    title: Threats to Validity
+    aliases: [Limitations, Threats to Validity and Limitations]
+    share: { min: 3, max: 8 }
+    ask: 结论在哪一步可能不成立：威胁模型、数据、口径、样本量
+    form: 每条一句：破坏了哪个条件 → 结论会变成多少；写不出变化的威胁不写
+    optional: true
+    pairs:
+      - bad: Due to the limited time, there may be some limitations in our work.
+        why: 空
+        good: If an attacker can register new tools, the argument check degenerates to a tool-name check and the 12pp gap shrinks to 3pp; our 150 tasks also cluster in two domains, so the transfer number is a lower bound.
+        when: 每一条威胁都要写「破坏了哪个条件、结论会变成多少」；写不出变化的威胁是套话。
+
+  - id: discussion
+    title: Discussion
+    aliases: [Analysis, Discussion and Analysis]
+    share: { min: 2, max: 10 }
+    ask: 结果里反直觉的部分、和文献不一致的地方、我们解释不了的现象
+    form: 每处一组数字：我们的数与文献的数并列；解释不了就写「解释不了」，不补故事
+    optional: true
+    pairs:
+      - bad: The results are consistent with our expectations.
+        why: 空
+        good: The whitelist's benign completion rate is higher than reported in prior work (24/32 against 7/32); we could not reproduce the difference and report both numbers.
+        when: 只写你真的解释不了的那部分；把它当卖点，而不是藏起来。
+
+  - id: conclusion
+    title: Conclusion
+    aliases: [Conclusions, Conclusion and Future Work, Concluding Remarks]
+    share: { min: 2, max: 5 }
+    ask: 一句结论 + 它的边界 + 下一步最该做什么
+    form: 三句：一句结论 → 一句边界 → 一个具体实验作为下一步
+    optional: true
+    pairs:
+      - bad: In this paper, we propose a novel method and extensive experiments demonstrate its effectiveness. Future work will further improve it.
+        why: 空
+        good: Judging the effect rather than the action recovers a 12pp gap that action-level ASR cannot see, at one extra call per task; it holds only while the attacker cannot register tools, and that limit is what the next experiment should attack.
+        when: 结论要能独立成句被人引用；"future work" 要指向一个具体实验，不是"进一步改进"。

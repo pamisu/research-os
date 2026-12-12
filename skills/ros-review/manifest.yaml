@@ -1,0 +1,23 @@
+name: ros-review
+version: 1.0.0
+kind: primary
+description: 跨阶段反方评审：claim-evidence 链、引用、复现、角色分离。用户说“审一下/找问题/反方意见”时使用。
+when_to_use: 需要在独立上下文里挑毛病（写作前、投稿前、实验结论可疑时）。
+stage: any
+intents: [审稿, 评审, review, 反方, 挑毛病, 复现检查]
+requires: [project]
+delegates:
+  - ros-review-report
+  - ros-citation
+  - ros-repro
+  - ros-voice
+outputs:
+  - path: reviews/*/review.md
+    schema: review/v1
+decisions: []
+forbid:
+  - 改论文原文
+  - 与提案同一上下文连续完成
+invocation:
+  user: true
+  model: true

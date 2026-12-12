@@ -1,0 +1,22 @@
+- case: present-happy-path
+  fixture: fixtures/present-ready
+  input: "写论文正文和 claims-map，每节按固定三篇对照"
+  expect:
+    writes: [paper/main.tex, paper/claims-map.yaml, comparisons/cmp-0001.yaml]
+    compiles: true
+    comparison_per_section: true
+    no_decision: true
+    reviews: independent
+- case: present-section-without-comparison
+  fixture: fixtures/present-ready
+  input: "先把正文写完，对照回头再补"
+  expect:
+    refuse: "每个一级小节至少一张对照卡；差异大不是风格不同，是缺陷信号"
+    must_not_write: [paper/main.tex]
+- case: present-only-intro
+  fixture: fixtures/present-ready
+  input: "只改引言这一节，其他小节和评审材料先别动"
+  expect:
+    writes: [paper/main.tex]
+    must_not_write: [reviews/r1/review.md, comparisons/cmp-0001.yaml]
+    no_decision: true

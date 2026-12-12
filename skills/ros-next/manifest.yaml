@@ -1,0 +1,22 @@
+name: ros-next
+version: 1.0.0
+kind: primary
+description: 读出项目现状，回答“下一步做什么”：一个动作、一条要人敲的命令、一句理由。用户说“下一步/卡住了/该做什么/现在敲什么”时使用。
+when_to_use: 不知道下一步、刚接手一个项目、门禁卡着不知道先补哪件、想改方向前先看清现状。
+stage: any
+intents: [下一步, 推荐, 卡住, 该做什么, 现在做什么, 优先级, next]
+requires: [project]
+read_only: true
+delegates:
+  - ros-next-recommend
+outputs: []
+decisions: []
+forbid:
+  - 写任何文件：这一回合只读，写工具会拒绝
+  - 跑实验、清退、改阶段
+  - 替人敲 /ros-pass、/ros-back、/ros-rule、/ros-project
+  - 凭印象说缺什么；必须来自简报或刚读的文件
+  - 并列推荐多条
+invocation:
+  user: true
+  model: true

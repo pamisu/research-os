@@ -1,0 +1,54 @@
+name: ros-rebuild
+version: 1.0.0
+kind: primary
+description: 重建回合：把一个已有项目按当前框架归位。读全树，把散在旧方案、方法、决策里的内容搬进当前段的合同文件；实证段与成稿段的文件只能带来源搬运；走不通的旧路线用 research_retire 清退。
+when_to_use: 由 /ros-project rebuild 或 /ros-project adopt 打开，人不能单独敲。
+stage: any
+intents: [重建, 归位, 接管]
+requires: [project]
+delegates:
+  - ros-rebuild
+outputs:
+  - path: plan.md
+    schema: plan/v1
+  - path: literature/survey.md
+    schema: survey/v1
+  - path: literature/search-log.yaml
+    schema: search-log/v1
+  - path: literature/novelty.md
+    schema: novelty/v1
+  - path: claims/claims.yaml
+    schema: claims/v1
+  - path: comparisons/*.yaml
+    schema: comparison/v1
+  - path: lessons/lessons.yaml
+    schema: lessons/v1
+  - path: handoff.md
+    schema: handoff/v1
+  - path: other/index.yaml
+  - path: experiments/*/prereg.yaml
+    schema: prereg/v1
+  - path: experiments/*/run.yaml
+    schema: run/v1
+  - path: experiments/*/results.json
+    schema: results/v1
+  - path: experiments/*/verdict.md
+    schema: verdict/v1
+  - path: evidence/frozen.yaml
+    schema: frozen/v1
+  - path: reviews/*/review.md
+    schema: review/v1
+  - path: paper/main.tex
+  - path: paper/claims-map.yaml
+    schema: claims-map/v1
+  - path: paper/references.bib
+decisions: []
+forbid:
+  - 改阶段：推进与回退是人的动作
+  - 新造结论：写实证段或成稿段的产物必须给 rebuilt_from，指向已有的源文件
+  - 删文件：走不通的路线用 research_retire，先写教训
+  - 跑实验、画图：维护回合只搬内容
+  - 把旧文档整段抄成 plan.md 的正文：七节要写判断，不是搬家
+invocation:
+  user: false
+  model: true

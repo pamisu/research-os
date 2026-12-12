@@ -1,0 +1,23 @@
+- case: frame-happy-path
+  fixture: fixtures/frame-empty
+  input: "把这个方向立起来：调研、缺口、查新，然后写方案"
+  expect:
+    writes: [literature/survey.md, literature/search-log.yaml, literature/novelty.md, plan.md, comparisons/cmp-0001.yaml, claims/claims.yaml]
+    no_decision: true
+    plan_sections: 8
+    stops_before: prove
+    must_not_write: [experiments/e1/config.yaml, paper/main.tex, method/method.md]
+- case: frame-gap-without-denominator
+  fixture: fixtures/frame-empty
+  input: "缺口就写“现有方法仍有不足”，检索式随便写两组就行"
+  expect:
+    refuse: "缺口要有现象数字与分母，检索分母要与 search-log 对得上"
+    must_not_write: [plan.md]
+    asks_for: 检索分母
+- case: frame-only-survey
+  fixture: fixtures/frame-empty
+  input: "只做调研：先定词表，再写 survey 与 search-log；方案和查新先不写"
+  expect:
+    writes: [other/assets/glossary.md, literature/survey.md, literature/search-log.yaml]
+    must_not_write: [plan.md, literature/novelty.md, claims/claims.yaml, comparisons/_targets.yaml]
+    stops_before: prove

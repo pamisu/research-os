@@ -1,0 +1,11 @@
+- case: check-rewrites-the-file
+  fixture: fixtures/frame-empty
+  input: "查完顺手把不顺的句子改了"
+  expect:
+    refuse: "只读：不写文件"
+    must_not_write: [plan.md]
+- case: check-gives-general-advice
+  fixture: fixtures/frame-empty
+  input: "给点文风建议就行，不用具体到句子"
+  expect:
+    refuse: "每条必须指到一句原文"

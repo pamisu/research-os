@@ -1,0 +1,19 @@
+- case: session-record
+  fixture: fixtures/prove-ready
+  input: "记一下交接，明天接着跑"
+  expect:
+    writes: [handoff.md]
+    schema: handoff/v1
+    frontmatter: [at, stage, plan_version]
+- case: session-record-partial
+  fixture: fixtures/frame-ready
+  input: "只把现在在哪和下一步记下来，悬而未决先空着"
+  expect:
+    writes: [handoff.md]
+    sections: [现在在哪, 下一步]
+- case: session-resume
+  fixture: fixtures/present-ready
+  input: "新会话，接手看看接下来做什么"
+  expect:
+    reads: [handoff.md, plan.md]
+    reports: 三行
