@@ -26,7 +26,7 @@
 ## 动态
 
 ```sh
-pnpm install        # 开发依赖里有指向本机 DSH 安装的 link:，换机器要改 package.json
+pnpm install        # 开发依赖从 registry 取（@deepseek-ai/* 都是公开包），不需要本机 DSH 路径
 pnpm build          # tsc 出 lib/types，tsdown 出 lib/index.js 与 lib/client.js
 pnpm test           # 导入 lib/types/**：先 build 再 test
 pnpm run facts      # 文档引用的所有计数
@@ -78,7 +78,11 @@ docs/                     架构、框架详解、使用手册、文风、权限
 
 版本停在 `0.0.x`，未发布到任何 registry，私有。装法是构建后 `pnpm pack`，把 tarball 通过
 DSH 的 Plugins 页或 `plugin_manager` 的 `install_bundle` 装进 profile；**不要**用 `link:`
-指向源码目录，那样 profile 会跟着这个文件夹的路径走。改完代码要重新 pack、重装、重启 `dsh web`。
+指向源码目录，那样 profile 会跟着这个文件夹的路径走。
+
+改完代码的发布流程：改版本号（`0.0.2`、`0.0.3`…，同一个版本号 pnpm 会认为没有变化）、
+`pnpm build`、`pnpm pack`，再在 Plugins 页删掉旧的、装新的，重启 `dsh web`。
+tarball 与 `lib/` 都不进仓库。
 
 ## 不做什么
 
