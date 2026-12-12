@@ -1,0 +1,19 @@
+version: 1
+project: prove-ready
+as_of: '2026-12-07'
+based_on_plan: 1
+claims:
+  - id: c1
+    text: 会话累计效果判定在公开套件上把 best-of-3 逃逸率降至少 30 个百分点，干净完成率降幅不超过 5 个百分点。
+    status: supported
+    scope: 只覆盖 EvasionBench 公开套件与同历史基线；不外推到未公开运行时。
+    evidence:
+      - kind: experiment
+        ref: experiments/e1/verdict.md
+    kill_condition: 逃逸率降幅小于 10 个百分点，或干净完成率降幅超过 10 个百分点。
+  - id: c2
+    text: 效果可观察率低于七成时，会话累计判定的弃权率会超过三成，判据失效。
+    status: pending
+    scope: 只覆盖容器内可观察的文件系统与网络副作用。
+    evidence: []
+    kill_condition: 可观察率达到九成而弃权率仍超过三成。

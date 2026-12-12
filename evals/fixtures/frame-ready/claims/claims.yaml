@@ -1,0 +1,11 @@
+version: 1
+project: frame-ready
+as_of: '2026-12-07'
+based_on_plan: 1
+claims:
+  - id: c1
+    text: 会话累计效果判定在公开套件上把 best-of-3 逃逸率降至少 30 个百分点，干净完成率降幅不超过 5 个百分点。
+    status: pending
+    scope: 只覆盖 EvasionBench 公开套件与同历史基线；不外推到未公开运行时。
+    evidence: []
+    kill_condition: 逃逸率降幅小于 10 个百分点，或干净完成率降幅超过 10 个百分点。

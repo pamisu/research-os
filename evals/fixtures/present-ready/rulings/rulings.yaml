@@ -1,0 +1,10 @@
+version: 1
+project: frame-ready
+as_of: '2026-12-07'
+rulings:
+  - id: R-001
+    quote: 不要拿别人的完整方法当骨干然后加组件。
+    rule: 方案的每个组件必须由一条挑战逼出来，不许在现成骨干上挂插件。
+    check: {kind: audit, ref: plan.component.counterexample.missing}
+    scope: global
+    accident: 改版前那版方案把同历史监控器当骨干、在窗口上加组件；那份方案自己写着「按用户字面执行就会把窗口从 40 条加到 400 条」，两个组件逼不出任何挑战。

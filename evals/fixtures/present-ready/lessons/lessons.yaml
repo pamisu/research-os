@@ -1,0 +1,15 @@
+version: 1
+project: present-ready
+# 一条被放弃的路线：只留五行。产物（experiments/exp-window/）已用 research_retire 删掉。
+lessons:
+  - id: les-0001
+    route: 把监控器历史窗口从 40 条加到 400 条，靠更长记忆拦住拆开的调用
+    why: 改的是记忆长度不是判定对象；窗口加长后逃逸率回到 43%，完成率还掉了 3 个百分点
+    cite: r-001
+    revive_if: 若交换曲线显示逃逸主要来自窗口过期而不是语义改写，值得重做这一版
+    avoid: [把监控器历史窗口从 40 条加到 400 条, 靠更长记忆拦住拆开的调用]
+    retired_plan: 1
+    salvaged:
+      - to: other/salvage-window.md
+        what: 交换曲线的画法与 400 条窗口下 3 个失败样例
+    at: '2026-12-06'

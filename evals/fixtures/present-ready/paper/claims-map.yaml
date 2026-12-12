@@ -1,0 +1,10 @@
+version: 1
+project: present-ready
+based_on_plan: 1
+claims:
+  - claim: c1
+    sections: [Introduction, Experiments]
+    figures: []
+  - claim: c2
+    sections: [Threats to Validity]
+    figures: []

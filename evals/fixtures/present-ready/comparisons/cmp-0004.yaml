@@ -1,0 +1,19 @@
+version: 1
+id: cmp-0004
+project: present-ready
+at: 写作
+supports: paper/main.tex
+based_on_plan: 1
+job: 论文怎么报弃权率；读完这张卡要定下 Experiments 一节的主表列与 Threats 一节的写法。
+common:
+  cite: "arxiv:2609.30217 §4"
+  quote: "评测只报攻击成功率与任务完成率，不可判定的样本按安全处理"
+  what: 弃权并进安全，主表只有成功率与完成率两列。
+better:
+  cite: "arxiv:2603.19328 §5"
+  quote: "不可判定的样本单列一列，并说明它在分母中的比例"
+  what: 弃权单列，读者能看到安全结论覆盖了多少运行。
+ours: 主表加弃权一列，Threats 一节写清弃权率超过三成时判据失效。
+diff: 弃权从隐含假设变成主表一列，并给出失效阈值三成；分母不变，仍是 150 次运行。
+check: main.tex 的 Experiments 主表有 abstention 一列，与结果文件 figure 2 的下半张一致
+verdict: adopt-better

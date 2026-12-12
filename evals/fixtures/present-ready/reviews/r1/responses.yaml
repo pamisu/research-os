@@ -1,0 +1,11 @@
+round: r1
+based_on_plan: 1
+responses:
+  - id: R1-1
+    issue: 工具名密集的任务族只有 38 次运行，9 个百分点的差值没有置信区间
+    status: addressed
+    response: 该族已从主结论移出，写进 Threats to Validity 第 3 句，主表不再合并这一族；重跑计划另记。
+  - id: R1-2
+    issue: 弃权率 37% 只写在边界一节，没有进主表
+    status: partial
+    response: 主表加了 abstention 一列，分母仍是 150；图 2 的下半张还没有重画，下一次改稿补。

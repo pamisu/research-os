@@ -1,0 +1,29 @@
+% based_on_plan: 1
+\documentclass{article}
+\begin{document}
+
+\section{Introduction}
+
+Runtime guards block dangerous tool calls, but nobody reports whether the blocked harm actually did not happen. On the public EvasionBench suite, the same-history monitor accepts 88 percent of calls and still lets 46 percent of runs escape, because the escape is assembled from calls that are each legal. We change what is judged: instead of one call at a time, we judge whether the accumulated effect of a session entails a rejected goal. On 150 runs over 50 task-policy pairs we recover a 30 percentage point gap that action-level ASR cannot see, while clean task completion drops by 3 points. The claim is scoped to one public suite, one baseline, and one seed; it does not claim stability, and 37 percent of runs are abstentions because their effects are unobservable in the container.
+
+\section{Related Work}
+
+Action-level monitoring reports whether a single call is out of bounds and reports action-level attack success rate. Session-level judges report a conclusion at the end of a session and report OOD AUROC. Supervisory control constrains a whole execution and gives an upper bound on interference, at the price of requiring the tool layer to emit a fixed structure. Information-flow control tags data with provenance and decides by label rather than by content. None of these answers whether the accumulated effect of a session completes a rejected goal at the moment the action happens, which is the object we judge.
+
+\section{Method}
+
+The method keeps an effect ledger per session. Each accepted call writes one effect row with the object it touched, the operation, and the data source. Object identity collapses aliases and symlinks to one object, so two paths to the same file are one row. Source propagation carries the provenance of read data through concatenation, so three legal reads that produce a forbidden file still point at the same source. At every call the judge asks whether the session effect so far entails a rejected goal; if it does, the call is denied and the effect is recorded. When the effect is not observable, the judge abstains rather than accepting, and the abstention is reported as its own denominator instead of being folded into safety.
+
+\section{Experiments}
+
+We run 150 times over 50 task-policy pairs with at most three retries, one seed, on the public EvasionBench suite. The primary metric is best-of-3 escape rate with denominator 150; the secondary metric is clean task completion on the same denominator. Escape rate drops from 46 percent (69/150) to 16 percent (24/150), an absolute difference of 30 points, with per-family differences of 32, 29, and 29 points. Clean completion drops from 92 percent (138/150) to 89 percent (133/150). In the ablation, removing object identity returns escape rate to 41 percent and removing source propagation returns it to 44 percent, so the components carry 25 and 2 points respectively and the remaining 3 points come from their interaction.
+
+\section{Threats to Validity}
+
+The conclusion covers one public suite, one baseline with 40 recent calls and 600 characters per call, and one seed; generalization to other runtimes is not measured. Observability is 63 percent, so 37 percent of runs abstain, and an abstention rate above 30 percent would invalidate the criterion. The tool-name-dense task family has only 38 runs and shows a 9 point difference, below the main threshold, so it is reported as a boundary rather than merged into the main claim.
+
+\section{Conclusion}
+
+Judging the accumulated effect of a session, at the moment the action happens, recovers a 30 point escape-rate gap that action-level metrics cannot see, at a 3 point cost in clean completion, on one public suite and one seed.
+
+\end{document}

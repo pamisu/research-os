@@ -1,0 +1,23 @@
+version: 1
+experiment: e1
+command: python experiments/e1/run.py
+started_at: '2026-12-05T10:00:00Z'
+exit_code: 0
+versions:
+  python: 3.12.4
+  numpy: 2.1.3
+seeds:
+  - 0
+cost:
+  wall_seconds: 5400
+  api_calls: 0
+inputs:
+  - path: experiments/e1/config.yaml
+    sha256: dfd3b505cfe4379fe541f3cb9c13f0a60bb58fc1001468c888ae948cc1bba81d
+  - path: experiments/e1/run.py
+    sha256: e6a5e8eee90ace775ce12c4d60f57e3fbe21ea04e64fb7698d6d963679054425
+  - path: experiments/e1/prereg.yaml
+    sha256: 59bb100e9b37e1f5771c6f3efba2ea6e2337d35f2ae20e816aad57aea7c9c214
+outputs:
+  - path: experiments/e1/results.json
+    sha256: e22ac0aaa7e6dd1aaea0e05adeae32145da7d5f3756992ea4048ef1fea0973cc

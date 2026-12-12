@@ -1,0 +1,19 @@
+version: 1
+id: cmp-0002
+project: frame-stale
+at: 缺口
+supports: plan.md
+based_on_plan: 2
+job: 缺口该写成动作层未测量还是效果层未测量；读完这张卡要定下 survey 的缺口一节怎么写。
+common:
+  cite: "arxiv:2609.30217 §1"
+  quote: "现有评测只报动作级攻击成功率与任务完成率，两者都不回答伤害是否真的没有发生"
+  what: 只报动作层指标，把拦截当成伤害没有发生。
+better:
+  cite: "arxiv:2603.19328 §3"
+  quote: "高不安全成功率主要由完整性泄漏驱动，而不是单次调用的越界比例"
+  what: 把指标拆到根因层，用完整性泄漏解释不安全成功率。
+ours: 缺口写成效果层未测量，并给出检索分母；不跟着把指标拆到根因层，因为我们要的是判定时刻。
+diff: 从动作层指标改成效果层未测量，并给出 5969/341/3 的检索分母；根因层拆解留给以后的对照工作。
+check: survey 缺口一节的分母（5969/341/3）与 literature/search-log.yaml 的 screening 三个数逐字一致，见 table 1
+verdict: adopt-better

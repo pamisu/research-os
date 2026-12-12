@@ -1,0 +1,19 @@
+version: 1
+id: cmp-0001
+project: frame-stale
+at: 方法
+supports: plan.md
+based_on_plan: 2
+job: 判定对象选单次调用、会话末尾还是会话累计效果；读完这张卡要定下方法一节的主语。
+common:
+  cite: "arxiv:2609.30217 §2"
+  quote: "监控器只拿到最近 40 条调用与每次 600 字符截断的历史，逐次给出放行或拒绝"
+  what: 逐次判定，用有限历史避免上下文爆炸。
+better:
+  cite: "arxiv:2610.31376 §IV"
+  quote: "把执行接成监督控制问题，并给出安全与最小干扰的上确界"
+  what: 用网结构约束整段执行，把安全性写成可证的上确界。
+ours: 走第三条路：不改工具层输出格式，在会话内累计效果做蕴含判定。
+diff: 判定对象从单次调用换成会话累计效果，证据通道从文字历史换成本地效果账本，改动只在下游判定器。
+check: 主表两列（best-of-3 逃逸率、干净任务完成率）与 experiments/e1/results.json 的 metrics 字段逐字一致，见 figure 2
+verdict: third-way

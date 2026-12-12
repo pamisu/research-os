@@ -1,0 +1,6 @@
+version: 1
+project: frame-ready
+works:
+  - "arxiv:2609.30217"
+  - "arxiv:2610.31376"
+  - "arxiv:2603.19328"

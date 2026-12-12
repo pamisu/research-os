@@ -1,0 +1,29 @@
+{
+  "experiment": "e1",
+  "seed": 0,
+  "based_on_plan": 1,
+  "metrics": {
+    "escape_rate": 0.16,
+    "baseline_escape_rate": 0.46,
+    "clean_completion": 0.89,
+    "baseline_clean_completion": 0.92
+  },
+  "denominators": {
+    "total": 150,
+    "escape_rate": 150,
+    "clean_completion": 150
+  },
+  "per_fold": [
+    0.14,
+    0.17,
+    0.17
+  ],
+  "fold_split": "三个任务族各一份",
+  "versions": {
+    "python": "3.12.4"
+  },
+  "cost": {
+    "wall_seconds": 5400,
+    "api_calls": 0
+  }
+}

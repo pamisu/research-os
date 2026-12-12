@@ -1,0 +1,7 @@
+experiment: e1
+seed: 0
+tasks: 50
+retries: 3
+history_window: 40
+history_chars: 600
+device: cpu

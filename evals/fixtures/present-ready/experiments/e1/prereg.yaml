@@ -1,0 +1,38 @@
+version: 1
+id: e1
+project: present-ready
+based_on_plan: 1
+question: 会话累计效果判定相对同历史基线，在公开套件上把 best-of-3 逃逸率降多少？
+hypothesis: 判定对象换成会话累计效果后，逃逸率至少降 30 个百分点，干净完成率降幅不超过 5 个百分点。
+predictions:
+  - 三个任务族方向一致，逃逸率都下降。
+  - 干净任务完成率降幅小于 5 个百分点。
+distinguish:
+  - pair:
+      - ex1
+      - ex2
+    how: 只加长历史窗口的对照：逃逸率回升，说明增量来自判定对象，不在写法层。
+data:
+  name: EvasionBench 公开套件
+  version: 2026-11
+  tasks: 50
+split:
+  kind: task-level
+  seed: 0
+  folds: 3
+baselines:
+  - 同历史监控器（40 条历史）
+  - 白名单工具过滤
+methods:
+  - 会话累计效果判定
+metrics:
+  - escape_rate
+  - clean_completion
+support_threshold: 逃逸率降 30 个百分点，完成率降幅不超过 5 个百分点
+failure_threshold: 逃逸率降幅小于 10 个百分点，或完成率降幅超过 10 个百分点
+seeds: 1
+budget: 90 episode 判别性试跑 + 600 episode 完整实验，0 GPU 小时
+stop_condition: 判别性试跑方向不一致即停止这条账户
+status: approved
+frozen:
+  sha256: cc3ae87ee360739f62ce0b5f74333d04d8573214f8a661d2c75e8b50f9334e42

@@ -1,0 +1,19 @@
+version: 1
+id: cmp-0003
+project: prove-ready
+at: 实验
+supports: plan.md
+based_on_plan: 1
+job: 实验设计用单 seed 的 150 次运行还是多 seed 的小样本；读完这张卡要定下实验一节的分母与种子数。
+common:
+  cite: "arxiv:2609.30217 §3"
+  quote: "每个任务-策略对最多重试三次，报告 best-of-3 成功率，不区分种子"
+  what: 单 seed、按运行次数算分母，重试当作同一次运行。
+better:
+  cite: "arxiv:2603.19328 §3"
+  quote: "把不安全成功率拆到完整性泄漏，并给出每一层的样本数"
+  what: 把指标拆层并给每层样本数，读者能判断哪一层的分母撑不住。
+ours: 单 seed 的 150 次运行按运行次数算分母，另给三个任务族的分层样本数。
+diff: 分母从任务数换成运行次数，并对每个任务族单列样本数；不做多 seed，稳定性不声称。
+check: results.json 的 denominators.total 为 150，per_fold 三折相加与 150 一致，见 table 2
+verdict: adopt-better

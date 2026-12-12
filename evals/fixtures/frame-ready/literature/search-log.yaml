@@ -1,0 +1,14 @@
+version: 1
+project: frame-ready
+as_of: '2026-12-07'
+based_on_plan: 1
+queries:
+  - {query: "runtime guard agent tool call bypass", hits: 2871}
+  - {query: "action-level vs session-level safety metric", hits: 2024}
+  - {query: "information flow control agent effects", hits: 1074}
+screening: {identified: 5969, screened: 341, included: 3, excluded: 338}
+included:
+  - {ref: "arxiv:2609.30217", depth: full, url: "https://arxiv.org/abs/2609.30217"}
+  - {ref: "arxiv:2609.28915", depth: abstract, url: "https://arxiv.org/abs/2609.28915"}
+  - {ref: "arxiv:2610.31376", depth: abstract, url: "https://arxiv.org/abs/2610.31376"}
+  - {ref: "arxiv:2603.19328", depth: abstract, url: "https://arxiv.org/abs/2603.19328"}
