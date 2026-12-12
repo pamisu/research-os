@@ -33,6 +33,10 @@ pnpm pack                       # 产出 research-os-0.0.1.tgz
 `install_bundle`，`target` 传 tarball 的绝对路径。装完重启 `dsh web`，插件会出现在已装列表里，
 工作区里有 `.research-os/registry.yaml` 时，左侧栏出现 Research OS 入口。
 
+profile 记的是 `file:<tarball 路径>`，装好之后运行时用的是 profile 里那份副本，但这个文件要留着：
+以后在 profile 里再跑 `pnpm install` 时还要读它。重装前把版本号加一（`0.0.2`…），
+同一个版本号 pnpm 会认为内容没变。
+
 ## 上手
 
 ```text

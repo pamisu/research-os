@@ -82,7 +82,8 @@ DSH 的 Plugins 页或 `plugin_manager` 的 `install_bundle` 装进 profile；**
 
 改完代码的发布流程：改版本号（`0.0.2`、`0.0.3`…，同一个版本号 pnpm 会认为没有变化）、
 `pnpm build`、`pnpm pack`，再在 Plugins 页删掉旧的、装新的，重启 `dsh web`。
-tarball 与 `lib/` 都不进仓库。
+tarball 与 `lib/` 都不进仓库，但 tarball 不能删：profile 的依赖指向它，profile 里再跑
+`pnpm install` 时会去读。
 
 ## 不做什么
 
