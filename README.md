@@ -36,7 +36,7 @@ pnpm pack                       # 产出 research-os-0.0.1.tgz
 ## 上手
 
 ```text
-/ros-project new my-proj 我的课题     # 建项目，写进工作区注册表
+/ros-project new my-proj projects/my-proj 我的课题   # 建项目，写进工作区注册表
 /ros-frame                            # 立题段：调研、缺口、方案、主张
 /ros-pass                             # 人看完立题结论，放行
 /ros-prove                            # 实证段：预注册、跑、判、冻结数字
@@ -65,7 +65,7 @@ pnpm pack                       # 产出 research-os-0.0.1.tgz
 | `/ros-next` | 只读推荐：读现状，给一个下一步动作 |
 | `/ros-use` | 切换当前项目 |
 | `/ros-enable` / `/ros-disable` | 工作区级暂停与恢复 |
-| `/ros-doctor` | 体检：结构、规则版本、提交记录、引用 |
+| `/ros-doctor` | 只查不改：骨架、旧阶段名与旧账迁移、门禁缺什么、哪些产物过期 |
 
 ## 仓库结构
 
