@@ -1,0 +1,31 @@
+node_modules/
+lib/
+dist/
+*.tsbuildinfo
+*.tgz
+
+# The repository is the plugin, not a research workspace. These belong to
+# whoever runs `dsh web` in this folder: never commit them.
+.research-os/
+projects/
+demo/
+human-test-demo/
+
+# Generated previews: node scripts/preview-html.mjs "$PWD" docs
+# Not source: never commit them, delete them whenever.
+docs/preview-*.html
+
+# Credentials. This repo lives in a Syncthing folder, so a key dropped here is on
+# every synced machine. DSH keeps them in ~/.dsh/.credentials.yaml; the provider
+# config references them as env names, never inline.
+*.key
+*.pem
+*api_key*.txt
+/2_*.txt
+
+# LaTeX byproducts of the demo projects: produced by compiling, never written.
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
+*.synctex.gz

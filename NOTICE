@@ -1,0 +1,5 @@
+build/client-preset/ is derived from the MIT-licensed
+dsh-Mimir-Academic-research repository (packages build/client-preset), which
+vendors the DeepSeek Harness client bundle preset. The files are kept here so
+this plugin can be built independently of Mimir. No runtime dependency on Mimir
+is declared or used.

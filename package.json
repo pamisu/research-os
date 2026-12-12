@@ -1,0 +1,90 @@
+{
+  "name": "research-os",
+  "version": "0.0.1",
+  "private": true,
+  "description": "A DeepSeek Harness plugin for a fixed research workflow: three stages, a file contract, and a read-only workbench.",
+  "license": "MIT",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "types": "./lib/types/client/index.d.ts",
+      "default": "./lib/client.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/",
+    "cordis.patch.yml",
+    "skills/",
+    "cards/",
+    "lexicon/",
+    "scripts/style-check.mjs",
+    "scripts/voice-calibrate.mjs",
+    "NOTICE"
+  ],
+  "dsh": {
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ],
+      "platform": "web"
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && tsdown && tsdown -c tsdown.client.config.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test test/*.test.mjs",
+    "eval": "node scripts/skill-eval.mjs",
+    "audit": "node scripts/audit-demo.mjs",
+    "accept": "node scripts/acceptance-v5.mjs",
+    "accept-stages": "node scripts/acceptance-iris.mjs",
+    "facts": "node scripts/facts.mjs",
+    "align": "node scripts/check-alignment.mjs",
+    "style": "node scripts/style-check.mjs",
+    "diagrams": "node scripts/render-diagrams.mjs",
+    "fixtures": "node scripts/refresh-fixture-hashes.mjs",
+    "demo": "node scripts/demo-projects.mjs",
+    "preview": "node scripts/preview-html.mjs"
+  },
+  "dependencies": {
+    "js-yaml": "^4.1.0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": ">=4.0.2",
+    "@deepseek-ai/dsh-tools": ">=0.2.1-rc.5",
+    "@deepseek-ai/dsh-host-webserver": ">=0.2.1-rc.5",
+    "@deepseek-ai/dsh-client-ui-layout": ">=0.2.1-rc.5",
+    "@deepseek-ai/dsh-client-ui-renderer": ">=0.2.1-rc.5",
+    "@deepseek-ai/dsh-client-ui-sidebar": ">=0.2.1-rc.5",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "link:/home/pms/.nvm/versions/node/v24.19.0/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/cordis",
+    "@deepseek-ai/dsh-tools": "link:/home/pms/.nvm/versions/node/v24.19.0/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-tools",
+    "@deepseek-ai/dsh-host-webserver": "link:/home/pms/.nvm/versions/node/v24.19.0/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh-host-webserver",
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^22.20.0",
+    "@types/react": "^18.3.1",
+    "@types/react-dom": "^18.3.0",
+    "lightningcss": "^1.32.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "tsdown": "^0.22.2",
+    "typescript": "^5.9.0"
+  },
+  "packageManager": "pnpm@11.22.0"
+}
