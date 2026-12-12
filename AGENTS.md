@@ -39,7 +39,8 @@ pnpm run accept     # 单入口写通道验收（不联网、不起服务器）
   装进 profile 的插件解析不到 DSH 的私有依赖。工具定义用 `src/kernel/tool-def.ts` 的本地
   `defineTool`，类型仍然从 `@deepseek-ai/dsh-tools` 取（`import type`，编译后消失）。
 - 浏览器半必须导出 `inject = ['slots']`，缺了它 cordis 会在 renderer 注册前激活插件，web 启动失败。
-- `lib/` 是构建产物，不提交；`package.json` 的 `files` 决定装进 profile 的内容
+- `lib/` 是构建产物，但它提交进仓库（profile 按 git 地址装，装的时候不构建，直接读这份）；
+  `package.json` 的 `files` 决定装进 profile 的内容
   （`lib/`、`cordis.patch.yml`、`skills/`、`cards/`、`lexicon/`）。
 
 ## 结构
@@ -76,18 +77,25 @@ docs/                     架构、框架详解、使用手册、文风、权限
 
 ## 发布
 
-版本停在 `0.0.x`，未发布到任何 registry，私有。装法是构建后 `pnpm pack`，把 tarball 通过
-DSH 的 Plugins 页或 `plugin_manager` 的 `install_bundle` 装进 profile；**不要**用 `link:`
-指向源码目录，那样 profile 会跟着这个文件夹的路径走。
+版本停在 `0.0.x`，未发布到任何 registry，私有。profile 按**仓库的 git 地址**装，装的是仓库里
+提交过的那份构建产物：
 
-改完代码的发布流程：改版本号（`0.0.2`、`0.0.3`…，同一个版本号 pnpm 会认为没有变化）、
-`pnpm build`、`pnpm pack`，再在 Plugins 页删掉旧的、装新的，重启 `dsh web`。
-tarball 与 `lib/` 都不进仓库，但 tarball 不能删：profile 的依赖指向它，profile 里再跑
-`pnpm install` 时会去读。
+```sh
+dsh plugin --profile web add "git+ssh://git@github.com/pms813/Research-OS.git#<commit>"
+```
+
+改完代码的发布流程：改版本号（`0.0.2`、`0.0.3`…）、`pnpm build`、把 `src/` 与 `lib/` 一起提交
+并推送，再在 Plugins 页删掉旧的、装新的（地址带新的 commit），重启 `dsh web`。
+
+profile 记的是 `git+ssh://…#<commit>`，换一台机器只要这个私有库能访问，装回来的就是同一份。
+**不要**用 `link:` 指向源码目录，那样 profile 会跟着这个文件夹的路径走。
+
+`pnpm pack` 出的 tarball 只作备用：装它的 profile 记的是本机绝对路径（`file:`），换机器装不了，
+而且那个文件不能删，profile 里再跑 `pnpm install` 时还要读它。
 
 ## 不做什么
 
-- 不把 `lib/`、`node_modules/`、`*.tgz` 提交进仓库。
+- 不把 `node_modules/`、`*.tgz` 提交进仓库（`lib/` 例外，它是 git 安装读的那份）。
 - 不在文档里写死会漂的测量值（行数、条数、字数），除非 `align` 能核对它。
 - 不引入新的运行时依赖，除非有说不清就不行的理由；宿主半每多一个 import，安装就多一个坑。
 - 不修改已提交的历史来「修干净」；历史的问题是重写，不是 amend。

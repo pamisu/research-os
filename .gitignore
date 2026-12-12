@@ -1,5 +1,5 @@
 node_modules/
-lib/
+# lib/ 是构建产物，但提交进仓库：profile 按 git 地址装，装的时候不构建。
 dist/
 *.tsbuildinfo
 *.tgz

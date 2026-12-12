@@ -20,22 +20,24 @@
 
 ## 安装
 
-仓库根目录就是插件包本身（`package.json` 的 `name` 是 `research-os`）。构建后打成 tarball，
-用 DSH 的插件安装通道装进 profile，**不要**用 `link:` 指向源码目录：
+仓库根目录就是插件包本身（`package.json` 的 `name` 是 `research-os`）。profile 按**仓库的
+git 地址**装，装的是仓库里提交过的那份构建产物，所以改完代码要先 `pnpm build` 再提交：
 
 ```sh
 pnpm install
-pnpm build                      # 产出 lib/index.js 与 lib/client.js
-pnpm pack                       # 产出 research-os-0.0.1.tgz
+pnpm build                      # 产出 lib/index.js 与 lib/client.js（lib/ 已提交进仓库）
+git add -A && git commit -m "..." && git push
+dsh plugin --profile web add "git+ssh://git@github.com/pms813/Research-OS.git#<commit>"
 ```
 
-然后在 DSH 的 **Plugins** 页用「添加插件」选这个 tarball，或者用 `plugin_manager` 工具的
-`install_bundle`，`target` 传 tarball 的绝对路径。装完重启 `dsh web`，插件会出现在已装列表里，
-工作区里有 `.research-os/registry.yaml` 时，左侧栏出现 Research OS 入口。
+也可以在 DSH 的 **Plugins** 页用「添加插件」把这串 git 地址粘进去。装完重启 `dsh web`，
+插件会出现在已装列表里；工作区里有 `.research-os/registry.yaml` 时，左侧栏出现 Research OS 入口。
 
-profile 记的是 `file:<tarball 路径>`，装好之后运行时用的是 profile 里那份副本，但这个文件要留着：
-以后在 profile 里再跑 `pnpm install` 时还要读它。重装前把版本号加一（`0.0.2`…），
-同一个版本号 pnpm 会认为内容没变。
+profile 记的是 `git+ssh://…#<commit>`，换一台机器只要这个私有库能访问，装回来的就是同一份。
+重装前把版本号加一（`0.0.2`…）。
+
+`pnpm pack` 出的 tarball 只作备用通道。装它的 profile 记的是本机绝对路径（`file:/…/x.tgz`），
+换机器装不了；而且那个文件不能删，profile 里再跑 `pnpm install` 时还要读它。
 
 ## 上手
 
