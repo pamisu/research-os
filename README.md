@@ -4,7 +4,7 @@
 项目文件是唯一真相，会话是唯一写入通道，插件里的工作台是唯一展示通道：文件只在人敲
 `/ros-*` 命令打开的那一轮里，经 `research_write_artifact` 落盘；界面只读，不写任何东西。
 
-当前版本 **0.0.1**，私有、未发布，接口与文件合同都可能改。
+当前版本 **0.0.1**，未发布到 registry，仓库公开在 github.com/pamisu/Research-OS，接口与文件合同都可能改。
 
 ## 它想解决什么
 
@@ -27,13 +27,13 @@ git 地址**装，装的是仓库里提交过的那份构建产物，所以改�
 pnpm install
 pnpm build                      # 产出 lib/index.js 与 lib/client.js（lib/ 已提交进仓库）
 git add -A && git commit -m "..." && git push
-dsh plugin --profile web add "git+ssh://git@github.com/pms813/Research-OS.git#<commit>"
+dsh plugin --profile web add "git+https://github.com/pamisu/Research-OS.git#<commit>"
 ```
 
 也可以在 DSH 的 **Plugins** 页用「添加插件」把这串 git 地址粘进去。装完重启 `dsh web`，
 插件会出现在已装列表里；工作区里有 `.research-os/registry.yaml` 时，左侧栏出现 Research OS 入口。
 
-profile 记的是 `git+ssh://…#<commit>`，换一台机器只要这个私有库能访问，装回来的就是同一份。
+profile 记的是 `git+https://…#<commit>`，仓库公开，换一台机器不需要凭据就能装回同一份。
 重装前把版本号加一（`0.0.2`…）。
 
 `pnpm pack` 出的 tarball 只作备用通道。装它的 profile 记的是本机绝对路径（`file:/…/x.tgz`），

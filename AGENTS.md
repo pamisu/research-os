@@ -77,17 +77,17 @@ docs/                     架构、框架详解、使用手册、文风、权限
 
 ## 发布
 
-版本停在 `0.0.x`，未发布到任何 registry，私有。profile 按**仓库的 git 地址**装，装的是仓库里
+版本停在 `0.0.x`，未发布到任何 registry；仓库公开在 github.com/pamisu/Research-OS。profile 按**仓库的 git 地址**装，装的是仓库里
 提交过的那份构建产物：
 
 ```sh
-dsh plugin --profile web add "git+ssh://git@github.com/pms813/Research-OS.git#<commit>"
+dsh plugin --profile web add "git+https://github.com/pamisu/Research-OS.git#<commit>"
 ```
 
 改完代码的发布流程：改版本号（`0.0.2`、`0.0.3`…）、`pnpm build`、把 `src/` 与 `lib/` 一起提交
 并推送，再在 Plugins 页删掉旧的、装新的（地址带新的 commit），重启 `dsh web`。
 
-profile 记的是 `git+ssh://…#<commit>`，换一台机器只要这个私有库能访问，装回来的就是同一份。
+profile 记的是 `git+https://…#<commit>`，仓库公开，换一台机器不需要凭据就能装回同一份。
 **不要**用 `link:` 指向源码目录，那样 profile 会跟着这个文件夹的路径走。
 
 `pnpm pack` 出的 tarball 只作备用：装它的 profile 记的是本机绝对路径（`file:`），换机器装不了，
