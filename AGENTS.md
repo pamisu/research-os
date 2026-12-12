@@ -77,11 +77,11 @@ docs/                     架构、框架详解、使用手册、文风、权限
 
 ## 发布
 
-版本停在 `0.0.x`，未发布到任何 registry；仓库公开在 github.com/pamisu/Research-OS。profile 按**仓库的 git 地址**装，装的是仓库里
+版本停在 `0.0.x`，未发布到任何 registry；仓库公开在 github.com/pamisu/research-os。profile 按**仓库的 git 地址**装，装的是仓库里
 提交过的那份构建产物：
 
 ```sh
-dsh plugin --profile web add "git+https://github.com/pamisu/Research-OS.git#<commit>"
+dsh plugin --profile web add "git+https://github.com/pamisu/research-os.git#<commit>"
 ```
 
 改完代码的发布流程：改版本号（`0.0.2`、`0.0.3`…）、`pnpm build`、把 `src/` 与 `lib/` 一起提交

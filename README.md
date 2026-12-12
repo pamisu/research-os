@@ -4,7 +4,7 @@
 项目文件是唯一真相，会话是唯一写入通道，插件里的工作台是唯一展示通道：文件只在人敲
 `/ros-*` 命令打开的那一轮里，经 `research_write_artifact` 落盘；界面只读，不写任何东西。
 
-当前版本 **0.0.1**，未发布到 registry，仓库公开在 github.com/pamisu/Research-OS，接口与文件合同都可能改。
+当前版本 **0.0.1**，未发布到 registry，仓库公开在 github.com/pamisu/research-os，接口与文件合同都可能改。
 
 ## 它想解决什么
 
@@ -27,7 +27,7 @@ git 地址**装，装的是仓库里提交过的那份构建产物，所以改�
 pnpm install
 pnpm build                      # 产出 lib/index.js 与 lib/client.js（lib/ 已提交进仓库）
 git add -A && git commit -m "..." && git push
-dsh plugin --profile web add "git+https://github.com/pamisu/Research-OS.git#<commit>"
+dsh plugin --profile web add "git+https://github.com/pamisu/research-os.git#<commit>"
 ```
 
 也可以在 DSH 的 **Plugins** 页用「添加插件」把这串 git 地址粘进去。装完重启 `dsh web`，
