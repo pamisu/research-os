@@ -1,0 +1,18 @@
+flowchart LR
+  subgraph F["立题 frame"]
+    F1["plan.md"] --> F2["literature/*"]
+    F2 --> F3["claims · comparisons"]
+    F3 --> F4["rulings · lessons"]
+  end
+  subgraph P["实证 prove"]
+    P1["prereg.yaml"] --> P2["run.yaml · results.json"]
+    P2 --> P3["verdict.md"]
+    P3 --> P4["frozen.yaml"]
+  end
+  subgraph D["成稿 present"]
+    D0["venue.yaml（页数）"] --> D1["main.tex"]
+    D1 --> D2["claims-map · figures"]
+    D2 --> D3["reviews/*"]
+  end
+  F -- "/ros-pass" --> P
+  P -- "/ros-pass" --> D

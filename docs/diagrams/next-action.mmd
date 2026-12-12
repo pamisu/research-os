@@ -1,0 +1,8 @@
+flowchart TD
+  S["/ros-next：只看不改"] --> Q1{"被回退 ≥ 3 次？"}
+  Q1 -- 是 --> R["review<br/>把方向问题说给人"]
+  Q1 -- 否 --> Q2{"门禁通过？"}
+  Q2 -- 否 --> A["artifact<br/>用当前阶段技能补齐"]
+  Q2 -- 是 --> Q3{"还有下一段？"}
+  Q3 -- 有 --> P["advance<br/>人敲 /ros-pass"]
+  Q3 -- 没有 --> I["idle<br/>整理交付物与 PDF"]

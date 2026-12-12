@@ -1,0 +1,5 @@
+flowchart TD
+  A["方案 v1：各产物 based_on_plan: 1"] -- "人敲 /ros-back 理由" --> B["方案升到 v2<br/>project.yaml 退回上一段"]
+  B --> C["下游产物仍写 1<br/>→ stale，门禁挡住"]
+  C -- "重写" --> D["写 based_on_plan: 2"]
+  C -- "或清退整条路线" --> E["research_retire：留教训、删产物"]

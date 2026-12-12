@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="440" viewBox="0 0 960 440" font-family="'Noto Sans SC',sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#555"/>
+    </marker>
+    <marker id="v" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#7c3aed"/>
+    </marker>
+  </defs>
+  <style>
+    .t{font-size:14px;fill:#1f2430;font-weight:700}
+    .s{font-size:11.5px;fill:#5b6472}
+    .n{font-size:11px;fill:#8a93a3}
+    .b{fill:#fff;stroke:#7c3aed;stroke-width:2;rx:10}
+    .g{fill:#faf8f5;stroke:#d8d4e6;stroke-width:1.5;rx:10}
+  </style>
+
+  <text x="24" y="30" class="n">两张表，两种速度：词从这儿来，而不是“只许用这些词”。</text>
+
+  <!-- global table (slow) -->
+  <rect x="24" y="48" width="420" height="150" class="b"/>
+  <text x="234" y="76" text-anchor="middle" class="t">全局词库（慢表）</text>
+  <text x="234" y="98" text-anchor="middle" class="s">lexicon/cs-security-ai.yaml · 136 个概念</text>
+  <text x="234" y="118" text-anchor="middle" class="s">概念（英文）｜本领域用词｜一句白话</text>
+  <text x="234" y="138" text-anchor="middle" class="s">随插件走，覆盖计算机/网络安全/AI/方法词</text>
+  <text x="234" y="160" text-anchor="middle" class="s">改它 = 改框架，由人低频批量决定</text>
+  <text x="234" y="186" text-anchor="middle" class="n" style="fill:#7c3aed">↑ 从左边找词，不从右边猜意思</text>
+
+  <!-- project table (fast) -->
+  <rect x="516" y="48" width="420" height="150" class="b" style="stroke:#73a2e2"/>
+  <text x="726" y="76" text-anchor="middle" class="t">项目用词表（快表）</text>
+  <text x="726" y="98" text-anchor="middle" class="s">other/assets/glossary.md · 15–25 个词</text>
+  <text x="726" y="118" text-anchor="middle" class="s">第 4 列「范围」：本项目 ｜ 领域</text>
+  <text x="726" y="138" text-anchor="middle" class="s">调研阶段写出来，随研究进展增行</text>
+  <text x="726" y="160" text-anchor="middle" class="s">之后每个阶段开工都读到它 · 造词 = 补一行</text>
+  <text x="726" y="186" text-anchor="middle" class="n" style="fill:#73a2e2">正文只用这张表里的词</text>
+
+  <!-- flows -->
+  <path d="M234,198 L234,248 L500,248" fill="none" stroke="#7c3aed" stroke-width="2" marker-end="url(#v)"/>
+  <text x="250" y="232" class="s">建项目时播种一份副本（项目自己拥有，可改可删）</text>
+
+  <rect x="516" y="222" width="420" height="52" class="g"/>
+  <text x="726" y="243" text-anchor="middle" class="s">other/assets/lexicon.yaml（项目副本）+ 读过的论文</text>
+  <text x="726" y="262" text-anchor="middle" class="s">调研从这里挑词 → 写出右上的项目用词表</text>
+
+  <path d="M726,274 L726,306" stroke="#555" stroke-width="2" marker-end="url(#a)"/>
+  <text x="742" y="296" class="s">每阶段开工：技能启动返回里带用词表（约 600 字）</text>
+
+  <!-- promotion loop -->
+  <path d="M936,123 C952,123 952,352 726,352" fill="none" stroke="#b45309" stroke-width="2" marker-end="url(#a)"/>
+  <text x="930" y="356" text-anchor="end" class="s" style="fill:#b45309;font-weight:600">标「领域」的行 = 提名进全局表</text>
+  <text x="930" y="374" text-anchor="end" class="s" style="fill:#b45309">审计用 vocab.promote 把提名列出来</text>
+  <path d="M516,352 L234,352 L234,206" fill="none" stroke="#b45309" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#a)"/>
+  <text x="375" y="346" text-anchor="middle" class="s" style="fill:#b45309">攒够一批 → 人决定加不加（慢，但不是死的）</text>
+
+  <!-- checks -->
+  <rect x="24" y="392" width="912" height="36" rx="10" fill="#faf8f5" stroke="#d8d4e6"/>
+  <text x="480" y="415" text-anchor="middle" class="s">检查只做便宜的：glossary.missing（调研写完没建表）· glossary.thin · term.unused（表是摆设）· metaphor（拿别的领域的词当术语：会计/墓地/账本…）</text>
+</svg>

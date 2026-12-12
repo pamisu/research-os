@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="600" viewBox="0 0 980 600" font-family="'Noto Sans SC',sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#555"/>
+    </marker>
+    <marker id="v" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#7c3aed"/>
+    </marker>
+  </defs>
+  <style>
+    .t{font-size:14px;fill:#1f2430;font-weight:700}
+    .s{font-size:11.5px;fill:#5b6472}
+    .n{font-size:11px;fill:#8a93a3}
+    .lane{stroke:#d8d4e6;stroke-width:1.2}
+    .msg{stroke:#555;stroke-width:1.8}
+    .feed{stroke:#7c3aed;stroke-width:2}
+    .box{fill:#faf8f5;stroke:#d8d4e6;rx:8}
+  </style>
+
+  <text x="24" y="30" class="n">一次武装回合：写许可只活这一轮。没有命令时，合同文件是只读的——直接 write/edit/shell 都被拒。</text>
+
+  <!-- lifelines -->
+  <g>
+    <rect x="80"  y="44" width="140" height="40" rx="10" class="box" style="stroke:#7c3aed;stroke-width:2"/>
+    <text x="150" y="69" text-anchor="middle" class="t">你</text>
+    <rect x="320" y="44" width="180" height="40" rx="10" class="box"/>
+    <text x="410" y="69" text-anchor="middle" class="t">模型（AI）</text>
+    <rect x="620" y="44" width="200" height="40" rx="10" class="box"/>
+    <text x="720" y="69" text-anchor="middle" class="t">research-os 内核</text>
+    <line x1="150" y1="84" x2="150" y2="560" class="lane" stroke-dasharray="4 4"/>
+    <line x1="410" y1="84" x2="410" y2="560" class="lane" stroke-dasharray="4 4"/>
+    <line x1="720" y1="84" x2="720" y2="560" class="lane" stroke-dasharray="4 4"/>
+  </g>
+
+  <!-- 1: human types command -->
+  <path d="M150,110 L720,110" class="feed" marker-end="url(#v)"/>
+  <text x="170" y="103" class="s" style="fill:#7c3aed;font-weight:600">/ros-frame 重新做方案（敲下这行 = 开写许可）</text>
+
+  <!-- 2: kernel arms permit -->
+  <rect x="640" y="122" width="160" height="34" rx="8" fill="#f5f2ff"/>
+  <text x="720" y="144" text-anchor="middle" class="s">许可落地：会话×技能×项目</text>
+
+  <!-- 3: model calls skill_start -->
+  <path d="M410,180 L720,180" class="msg" marker-end="url(#a)"/>
+  <text x="425" y="173" class="s">research_skill_start({skill:'ros-frame'})</text>
+
+  <!-- 4: kernel returns feed -->
+  <path d="M720,240 L410,240" class="feed" stroke-width="2" marker-end="url(#v)"/>
+  <rect x="180" y="190" width="520" height="44" rx="8" fill="#f5f2ff" stroke="#7c3aed"/>
+  <text x="440" y="208" text-anchor="middle" class="s" style="fill:#7c3aed;font-weight:700">写之前就给的（不是写完再查）：</text>
+  <text x="440" y="226" text-anchor="middle" class="s">项目状态·门禁·待批决策 + 【写作卡】2325 字 + 【领域词库】5119 字（仅调研阶段）+【项目用词表】</text>
+
+  <!-- 5: model writes -->
+  <path d="M410,290 L720,290" class="msg" marker-end="url(#a)"/>
+  <text x="425" y="283" class="s">research_write_artifact(path, content, skill:'ros-frame')</text>
+
+  <!-- 6: write channel checks -->
+  <rect x="540" y="302" width="420" height="58" rx="8" class="box"/>
+  <text x="750" y="324" text-anchor="middle" class="s">写通道：路径在合同面内？→ schema 校验 → 风格 10 条（警告）</text>
+  <text x="750" y="344" text-anchor="middle" class="s">越阶段写入直接拒（403）：立题段写 experiments → 拒</text>
+
+  <!-- 7: budget table back -->
+  <path d="M720,388 L410,388" class="msg" marker-end="url(#a)"/>
+  <rect x="180" y="400" width="520" height="50" rx="8" fill="#faf8f5" stroke="#d8d4e6"/>
+  <text x="440" y="420" text-anchor="middle" class="s">返回：字节数 + 风格警告 + 节检查表（哪节多少字/什么形状/还缺哪节）</text>
+  <text x="440" y="439" text-anchor="middle" class="n">→ 下一笔只改超的那一节，不用把整篇读回来</text>
+
+  <!-- 8: audit at gate -->
+  <rect x="540" y="466" width="420" height="50" rx="8" class="box"/>
+  <text x="750" y="486" text-anchor="middle" class="s">审计（推门禁时全量跑）：卡外小节·占位条目·比喻词·声明产出缺失 → 警告</text>
+  <text x="750" y="505" text-anchor="middle" class="s">主张无判决·引用解析不到·结果无运行记录 → 错误，拦门禁</text>
+
+  <!-- 9: human advances -->
+  <path d="M150,540 L720,540" class="feed" marker-end="url(#v)"/>
+  <text x="170" y="533" class="s" style="fill:#7c3aed;font-weight:600">/ros-pass（门禁全过才放行）· /ros-back <理由>（通过之后才可回退）</text>
+</svg>

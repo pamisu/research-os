@@ -1,0 +1,12 @@
+flowchart TD
+  P["plan.md v1"] --> PR["prereg.yaml<br/>based_on_plan: 1 · frozen.sha256"]
+  PR --> R["run.yaml<br/>inputs / outputs 的 sha256"]
+  R --> RS["results.json<br/>metrics · denominators · per_fold"]
+  RS --> V["verdict.md<br/>判决 · 归因 · 边界"]
+  V --> F["frozen.yaml<br/>name · value · source · run"]
+  F --> C["claims.yaml<br/>evidence + 可选 sha256"]
+  C --> T["main.tex<br/>每个数字从冻结表抄"]
+  A1["审计 prereg.modified"] -.-> PR
+  A2["审计 run.hash_mismatch"] -.-> R
+  A3["审计 frozen.stale"] -.-> F
+  A4["无机械保证：手抄这一跳"] -.-> T

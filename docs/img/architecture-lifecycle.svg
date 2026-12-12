@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="460" viewBox="0 0 980 460" font-family="'Noto Sans SC',sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#555"/>
+    </marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#b45309"/>
+    </marker>
+  </defs>
+  <style>
+    .st{fill:#f5f2ff;stroke:#7c3aed;stroke-width:2;rx:10}
+    .t{font-size:15px;fill:#1f2430;font-weight:700}
+    .s{font-size:11.5px;fill:#5b6472}
+    .d{font-size:11px;fill:#b45309;font-weight:600}
+    .n{font-size:11px;fill:#8a93a3}
+    .cap{font-size:12px;fill:#374151;font-weight:600}
+  </style>
+
+  <text x="24" y="28" class="n">三段。段内不审批，人可以随时打断；段与段之间只有两个动作：通过（/ros-pass）和通过后回退（/ros-back &lt;理由&gt;）。没有拒绝。</text>
+
+  <!-- stage 1 -->
+  <rect x="24" y="48" width="288" height="196" class="st"/>
+  <text x="168" y="76" text-anchor="middle" class="t">① 立题 frame</text>
+  <text x="168" y="98" text-anchor="middle" class="s">交出：一份方案</text>
+  <text x="44" y="126" class="s">plan.md（带 version）</text>
+  <text x="44" y="146" class="s">literature/survey.md · novelty.md · search-log</text>
+  <text x="44" y="166" class="s">claims/claims.yaml</text>
+  <text x="44" y="186" class="s">comparisons/*.yaml（对照卡）</text>
+  <text x="44" y="206" class="s">rulings/ · rejections/（两本人格账）</text>
+  <text x="44" y="230" class="d">通过条件：产物齐、schema 过、无过期产物、缺口与方法各一张对照卡</text>
+
+  <!-- arrow 1 -->
+  <line x1="316" y1="146" x2="356" y2="146" stroke="#555" stroke-width="2" marker-end="url(#a)"/>
+  <text x="336" y="136" text-anchor="middle" class="cap">/ros-pass</text>
+
+  <!-- stage 2 -->
+  <rect x="360" y="48" width="288" height="196" class="st"/>
+  <text x="504" y="76" text-anchor="middle" class="t">② 实证 prove</text>
+  <text x="504" y="98" text-anchor="middle" class="s">交出：证据</text>
+  <text x="380" y="126" class="s">experiments/&lt;id&gt;/prereg.yaml · results.json</text>
+  <text x="380" y="146" class="s">experiments/&lt;id&gt;/verdict.md · run.yaml</text>
+  <text x="380" y="166" class="s">experiments/&lt;id&gt;/figures/ · fig/</text>
+  <text x="380" y="186" class="s">evidence/frozen.yaml（每个数字一行）</text>
+  <text x="380" y="206" class="s">claims 的证据引用回流到主张账</text>
+  <text x="380" y="230" class="d">通过条件：预注册冻结、结果有分母、判决写了、冻结表能追到每个数</text>
+
+  <!-- arrow 2 -->
+  <line x1="652" y1="146" x2="692" y2="146" stroke="#555" stroke-width="2" marker-end="url(#a)"/>
+  <text x="672" y="136" text-anchor="middle" class="cap">/ros-pass</text>
+
+  <!-- stage 3 -->
+  <rect x="696" y="48" width="260" height="196" class="st"/>
+  <text x="826" y="76" text-anchor="middle" class="t">③ 成稿 present</text>
+  <text x="826" y="98" text-anchor="middle" class="s">交出：交付物</text>
+  <text x="716" y="126" class="s">paper/main.tex · claims-map · bib</text>
+  <text x="716" y="146" class="s">paper/figures/</text>
+  <text x="716" y="166" class="s">reviews/&lt;r&gt;/review.md（换模型）</text>
+  <text x="716" y="186" class="s">reviews/&lt;r&gt;/responses.yaml（回应）</text>
+  <text x="716" y="206" class="s">幻灯片与汇报共用这一段的素材</text>
+  <text x="716" y="230" class="d">通过条件：主张都能映射到节、评审不是空壳、每节有对照</text>
+
+  <!-- rollback -->
+  <path d="M696,268 L168,268" stroke="#b45309" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#b)" fill="none"/>
+  <text x="430" y="260" text-anchor="middle" class="d">/ros-back &lt;理由&gt;：方案 version +1，所有 based_on_plan 落后的产物自动过期，旧路线产物归档不删，人的原话进 route-history</text>
+
+  <!-- single plan -->
+  <rect x="24" y="292" width="932" height="66" rx="10" fill="#fff" stroke="#d8d4e6" stroke-width="1.5"/>
+  <text x="44" y="316" class="cap">单方案：同一时刻只有一个 plan.md。产物写 based_on_plan，方案升版后落后的一律标过期，门禁不放行。</text>
+  <text x="44" y="340" class="s">回退不是删文件：旧路线的预注册、结果、判决留在原地当负结果，只是不再参与当前阶段的门禁。</text>
+
+  <!-- ledgers -->
+  <rect x="24" y="374" width="300" height="66" rx="10" fill="#fdf7ff" stroke="#d8b4fe" stroke-width="1.5"/>
+  <text x="44" y="398" class="cap">裁决账 rulings/</text>
+  <text x="44" y="420" class="s">人说的话逐字 + 一句规则 + 一个检查方式；只增不删</text>
+
+  <rect x="340" y="374" width="300" height="66" rx="10" fill="#fdf7ff" stroke="#d8b4fe" stroke-width="1.5"/>
+  <text x="360" y="398" class="cap">否决账 rejections/</text>
+  <text x="360" y="420" class="s">被否掉的是什么 + 为什么 + 复活条件；没有复活条件不算</text>
+
+  <rect x="656" y="374" width="300" height="66" rx="10" fill="#fdf7ff" stroke="#d8b4fe" stroke-width="1.5"/>
+  <text x="676" y="398" class="cap">对照卡 comparisons/</text>
+  <text x="676" y="420" class="s">常见做法 vs 优秀做法，各带原文一句；逐字命中本地全文</text>
+</svg>

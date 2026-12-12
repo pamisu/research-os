@@ -1,0 +1,19 @@
+flowchart BT
+  H["hash"] --> S["schemas"]
+  G["glob"] --> S
+  S --> R["records"]
+  SF["surface"] --> W["write"]
+  S --> W
+  STY["style"] --> W
+  CD["cards"] --> W
+  R --> ST["stage"]
+  CAP["capability"] --> ST
+  AUD["audit"] --> ST
+  R --> AUD
+  CD --> AUD
+  LX["lexicon"] --> AUD
+  R --> RT["retire"]
+  W --> RT
+  ST --> V["context · digest · state · state-cache"]
+  R --> V
+  AUD --> V

@@ -1,0 +1,8 @@
+flowchart TD
+  H["人敲一条命令"] --> Q{"哪一类？"}
+  Q -- "技能命令<br/>/ros · /ros-frame 等" --> T1["arm(会话, 技能, 项目)"]
+  T1 --> T2["followup 进入下一回合"]
+  T2 --> T3["模型在本回合内可写合同文件"]
+  Q -- "权威命令<br/>/ros-pass · /ros-back · /ros-rule" --> A1["直接调内核函数"]
+  A1 --> A2["写 project.yaml · rulings · registry"]
+  A2 --> A3["不武装、不产生回合"]

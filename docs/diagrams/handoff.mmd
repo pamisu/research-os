@@ -1,0 +1,17 @@
+flowchart LR
+  subgraph A["会话 A：收工"]
+    A1["做完的事"] --> A2["/ros-session 记录"]
+    A2 --> A3["handoff.md<br/>现在在哪 · 下一步 · 悬而未决"]
+  end
+  subgraph L["账本（自动）"]
+    L1["ledger/events.jsonl"]
+  end
+  subgraph B["会话 B：开工"]
+    B1["/ros-frame · /ros-prove · /ros-present"] --> B2["开工简报<br/>handoff 摘要 + 之后 N 条事件"]
+    B2 --> B3{"还跟得上项目？"}
+    B3 -- "跟得上" --> B4["按交接的下一步开工"]
+    B3 -- "落后了" --> B5["/ros-session 接手<br/>回文件核对，重写一份"]
+  end
+  A3 --> B2
+  L1 --> B2
+  B5 -. "覆盖" .-> A3

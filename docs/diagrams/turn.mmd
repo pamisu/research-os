@@ -1,0 +1,15 @@
+sequenceDiagram
+  autonumber
+  participant H as 人
+  participant C as 命令
+  participant P as permit
+  participant M as 模型
+  participant D as 磁盘
+  H->>C: /ros-frame 重写方案
+  C->>P: arm(会话, 技能, 项目)
+  C->>M: followup 进入下一回合
+  M->>P: claim(回合号)
+  M->>D: research_write_artifact
+  D-->>M: 落盘 + 账本 artifact.write
+  M->>P: releaseTurn(回合号)
+  Note over P: 回合结束即失效
