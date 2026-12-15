@@ -3,20 +3,20 @@
 - cases: 57
 - pass: 57
 - fail: 0
-- generated: 2026-12-12
+- generated: 2026-12-15
 
 | result | case | detail |
 |---|---|---|
 | PASS | skill catalog validates (manifests, caps, bodies, evals) | 8 skills, 7 human-visible |
 | PASS | human-visible entries are capped at 10 | ros-check, ros-next, ros-review, ros-session, ros-frame, ros-prove, ros-present |
 | PASS | each stage owns exactly one skill | frame=ros-frame, prove=ros-prove, present=ros-present |
-| PASS | skill bodies stay within the budget and do not repeat the shared rule block | 33716 bytes across 8 bodies |
+| PASS | skill bodies stay within the budget and do not repeat the shared rule block | 33782 bytes across 8 bodies |
 | PASS | every primary skill declares outputs and forbid lists, and no decisions | outputs + forbid declared; decisions empty |
 | PASS | declared outputs are inside the write allowlist | 23 outputs inside the allowlist |
 | PASS | delegates resolve to existing reference documents, and a reference is not a startable skill | 33 delegate links, 27 reference documents on disk |
 | PASS | every eval file parses and names an existing fixture | 40 eval cases naming frame-empty, frame-ready, frame-stale, present-ready, prove-ready |
 | PASS | frames: the five fixtures exist and each declares a new stage name | frame-empty=frame, frame-ready=frame, frame-stale=frame, prove-ready=prove, present-ready=present |
-| PASS | frame-empty is a blocked starting point, not a pre-solved project | blocked; missing 5 artifacts |
+| PASS | frame-empty is a blocked starting point, not a pre-solved project | blocked; missing 6 artifacts |
 | PASS | frame-ready passes the frame gate | plan=v1, comparisons=缺口✓ 方法✓ |
 | PASS | prove-ready passes the prove gate and its evidence is frozen | plan=v1, 5 frozen numbers |
 | PASS | present-ready passes the present gate | plan=v1, reviews=1 |
@@ -42,7 +42,7 @@
 | PASS | comparison citations resolve against the search log | 缺口✓ 方法✓, both cites resolve to literature/search-log.yaml |
 | PASS | an unresolvable comparison citation is an error | arxiv:9999.99999 解析不到 → comparison.cite.unresolved |
 | PASS | a comparison quote shorter than 12 characters is an error | 8 字引文 → comparison.quote.short |
-| PASS | a comparison diff that only says "better" is an error | diff 只写"更全面/更有效" → comparison.diff.vague |
+| PASS | a comparison diff that only says "better" is a warning, not a gate | diff 只写"更全面/更有效" → comparison.diff.vague warning，门禁仍过 |
 | PASS | a comparison check that points at no number, table or file is an error | check 没有数/表/图/路径 → comparison.check.missing |
 | PASS | a ruling without a check is an error | R-001 without check → ruling.check.missing |
 | PASS | a lesson without revive_if is an error | les-0001 without revive_if → lesson.revive.missing |

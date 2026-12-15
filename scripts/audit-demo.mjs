@@ -12,7 +12,7 @@
  *
  * Usage: node scripts/audit-demo.mjs
  */
-import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { auditProject } from '../lib/types/kernel/audit.js'
@@ -126,7 +126,6 @@ const restore = [
   'plan.md',
   'experiments/e1/prereg.yaml',
   'experiments/e1/config.yaml',
-  'claims/claims.yaml',
   'comparisons/cmp-0001.yaml',
   'rulings/rulings.yaml',
   'lessons/lessons.yaml',
@@ -134,6 +133,12 @@ const restore = [
 for (const relative of restore) {
   await cp(join(fixture, relative), join(root, relative))
 }
+// claims was written through the channel in the defect phase, so restoring it
+// by copy would leave the ledger hash stale; it goes back through the channel.
+await writeArtifact(root, {
+  path: 'claims/claims.yaml',
+  content: await readFile(join(fixture, 'claims/claims.yaml'), 'utf8'),
+})
 
 const clean = await audit()
 show('2) 修复后', clean)

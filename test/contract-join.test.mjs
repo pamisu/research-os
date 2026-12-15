@@ -15,7 +15,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ARTIFACT_OWNERS, canWrite, ownerStage } from '../lib/types/kernel/capability.js'
+import { ARTIFACT_OWNERS, canWrite, isFreePath, ownerStage } from '../lib/types/kernel/capability.js'
 import { WRITABLE } from '../lib/types/kernel/write.js'
 import { KERNEL_OWNED_PATTERNS } from '../lib/types/kernel/surface.js'
 
@@ -45,6 +45,7 @@ function auditPaths() {
 const writable = (p) => WRITABLE.some((item) => item.re.test(p))
 /** A directory literal covers every owned file below it. */
 const coveredByOwner = (p) => ownerStage(p) !== undefined
+  || isFreePath(p)
   || ARTIFACT_OWNERS.some((owner) => owner.pattern.startsWith(`${p}/`))
 
 test('每个阶段的必交产物都写不进去的路径：不存在', () => {

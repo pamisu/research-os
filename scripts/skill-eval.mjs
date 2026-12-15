@@ -577,15 +577,16 @@ await check('a comparison quote shorter than 12 characters is an error', async (
   }
 })
 
-await check('a comparison diff that only says "better" is an error', async () => {
+await check('a comparison diff that only says "better" is a warning, not a gate', async () => {
   const { root, cleanup } = await fixture('frame-ready')
   try {
     await replaceIn(root, 'comparisons/cmp-0002.yaml',
       'diff: 从动作层指标改成效果层未测量，并给出 5969/341/3 的检索分母；根因层拆解留给以后的对照工作。',
       'diff: 我们更全面，也更有效。')
     const gate = await gateOf(root, 'frame')
-    assert.ok(codes(gate.audit).includes('comparison.diff.vague'))
-    return 'diff 只写"更全面/更有效" → comparison.diff.vague'
+    assert.ok(warnCodes(gate.audit).includes('comparison.diff.vague'))
+    assert.equal(gate.pass, true)
+    return 'diff 只写"更全面/更有效" → comparison.diff.vague warning，门禁仍过'
   } finally {
     await cleanup()
   }

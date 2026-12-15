@@ -75,6 +75,7 @@ test('adoption copies unclassified data, keeps originals, and covers every sourc
     // 都是立题段的产物，缺一件就不过。
     assert.deepEqual(state.gate.missing, [
       'plan.md',
+      'handoff.md',
       'literature/survey.md',
       'literature/novelty.md',
       'claims/claims.yaml',

@@ -269,7 +269,11 @@ async function main() {
   {
     // 把 fixture 里已经通过门禁的立题段搬进这个临时项目：验收的是
     // "手续齐全 → 人按 /ros-pass → stage 前进"这条链，不是再写一遍方案。
+    // 前面几步在这个目录里留下过写通道记录的哈希；原地覆盖会让文件与账本
+    // 对不上（artifact.hash.drift），所以这里换一份干净的临时项目。
     const fixture = join(import.meta.dirname, '..', 'evals', 'fixtures', 'frame-ready')
+    await rm(root, { recursive: true, force: true })
+    await mkdir(root, { recursive: true })
     await cp(fixture, root, { recursive: true })
     await writeFile(join(root, 'project.yaml'), 'schema: research-os/v1\nid: p\ntitle: P\nstage: frame\ncreated: 2026-12-07\nupdated: 2026-12-07\n')
     const passed = await run('ros-pass', '')

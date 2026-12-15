@@ -458,7 +458,7 @@ export const RESEARCH_OS_HINT = [
   '- Scheduling is the human\'s: never plan by stage duration or by "N days left, so skip X". A duration is admissible only when extrapolated from a recorded run (run.yaml `cost.wall_seconds`, or a measured number the human gave you) and you cite it; otherwise state resources (calls, data, compute, approvals) and let the human plan.',
   // Session memory is the one seam a new conversation cannot reconstruct from
   // the prompt: it is in the project, and the first skill start brings it.
-  '- 会话记忆：`handoff.md` 记着上一轮做到哪、卡在哪、下一步做什么；开工简报会带它。收工前让人敲 `/ros-session` 记一份，新会话就能接着干。',
+  '- 会话记忆：`handoff.md` 是每个阶段的必需交付，记着上一轮做到哪、卡在哪、下一步做什么；开工简报会带它。新会话开始先读 `handoff.md`（或让人敲 `/ros-session` 接手），收工前让人敲 `/ros-session` 记录一份。',
   `- Commands: ${COMMAND_NAMES.map((name) => `/${name}`).join(' ')}.`,
 ].join('\n')
 

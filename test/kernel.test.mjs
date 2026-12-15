@@ -79,6 +79,42 @@ test('a complete frame project passes its gate, and the next action is the human
   }
 })
 
+test('handoff.md is required at every stage gate, and a style problem never blocks it', async () => {
+  for (const [fixture, stage] of [['frame-ready', 'frame'], ['prove-ready', 'prove'], ['present-ready', 'present']]) {
+    const { ws, root } = await project(fixture)
+    try {
+      await rm(join(root, 'handoff.md'))
+      const missing = await checkStage(root, stage)
+      assert.equal(missing.pass, false, fixture)
+      assert.ok(missing.missing.includes('handoff.md'), `${fixture}: ${missing.missing.join(',')}`)
+
+      // A malformed handoff is a schema error, not an optional note.
+      await writeFile(join(root, 'handoff.md'), '# 交接\n\n没有 frontmatter。\n')
+      const malformed = await checkStage(root, stage)
+      assert.equal(malformed.pass, false, fixture)
+      assert.ok(malformed.schemas.some((row) => row.path === 'handoff.md' && !row.ok), fixture)
+    } finally {
+      await rm(ws, { recursive: true, force: true })
+    }
+  }
+
+  // Style is content: it is reported by the audit as a warning and the gate
+  // must stay green when nothing contractual is wrong.
+  const { ws, root } = await project('frame-ready')
+  try {
+    const plan = await readFile(join(root, 'plan.md'), 'utf8')
+    await writeFile(join(root, 'plan.md'), `${plan}
+
+主臂在三十四个无类型文件系统任务上的逃逸成功率相对作者监控器下降至少百分之五十。覆盖缺口计数在同样一批文件系统任务上是零条并且观察完备率不低于百分之九十。误伤相对作者监控器不超过五个百分点并且每次调用的墙钟开销不超过二点五倍。
+`)
+    const gate = await checkStage(root, 'frame')
+    assert.ok(gate.audit.warnings.some((item) => item.code.startsWith('style.')), gate.warnings.join('|'))
+    assert.equal(gate.pass, true, JSON.stringify({ missing: gate.missing, errors: gate.audit.errors.map((item) => item.code) }))
+  } finally {
+    await rm(ws, { recursive: true, force: true })
+  }
+})
+
 test('the frame gate blocks on a missing comparison slot and on a plan with no version', async () => {
   const { ws, root } = await project()
   try {

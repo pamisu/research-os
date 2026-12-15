@@ -30,6 +30,8 @@ import { verifyRun } from './run.js'
 import { readEvents } from './ledger.js'
 import { splitFrontmatter, validateText } from './schemas.js'
 import { checkAgainstCard, docSections, loadCards, measure, normalizeHeading } from './cards.js'
+import { checkStyle, isProsePath, lengthBaseline } from './style.js'
+import type { StyleIssue } from './style.js'
 import { loadVenue } from './venue.js'
 import { HANDOFF_PATH, handoffAge, readHandoff } from './handoff.js'
 import {
@@ -619,7 +621,7 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
       `正文用了人类否掉的词：${rejected.join('、')}`,
       [REJECTED_PATH],
       'vocabulary',
-      '换成词表里的写法或英文原词；人类否掉一个词之后，它在这个项目的任何文件里都不再出现',
+      '这条只是内容提醒，不挡门禁：能换就换成词表里的写法或英文原词，并把替换写进 rejected-terms.md',
     ))
   }
 
@@ -699,8 +701,8 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
   // that cannot say why.
   const events = await readEvents(root, 4000)
   // ── 会话交接：上一轮的记忆不能烂在上一轮 ──────────────────────────────────
-  // 交接不是门禁产物：项目可以先干起来再写第一份。审计能说的是盘上那份还对不对
-  // 得上项目。落后者比没有更贵，因为下一个会话会照着它干活。
+  // 交接是每段门禁的必交产物；审计能说的是盘上那份还对不对得上项目。
+  // 落后者比没有更贵，因为下一个会话会照着它干活，所以落后是 error。
   checked.push('handoff')
   const handoffRead = await readHandoff(root)
   if (handoffRead.errors.length > 0) {
@@ -720,9 +722,9 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
       total: events.total,
     })
     if (age.stale) {
-      warnings.push(makeIssue(
+      errors.push(makeIssue(
         'handoff.stale',
-        'warning',
+        'error',
         `交接已经落后：${age.reasons.join('；')}`,
         [HANDOFF_PATH],
         'handoff',
@@ -838,9 +840,9 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
 
   // ── structure budget: root-level Markdown that is not a contract file ────
   const rootEntries = await readdir(root, { withFileTypes: true }).catch(() => [])
-  // 迁移中的项目可能还留着 route-card.md，但它不再是活动文档；根目录只豁免
-  // plan.md。
-  const allowedRootDocs = new Set(['README.md', 'plan.md', 'AGENTS.md', 'CLAUDE.md'])
+  // 迁移中的项目可能还留着 route-card.md，但它不再是活动文档；根目录豁免
+  // plan.md、会话交接与框架写的项目说明。
+  const allowedRootDocs = new Set(['README.md', 'plan.md', 'handoff.md', 'AGENTS.md', 'CLAUDE.md'])
   const strayDocs = rootEntries
     .filter((entry) => entry.isFile() && entry.name.endsWith('.md') && !allowedRootDocs.has(entry.name))
     .map((entry) => entry.name)
@@ -1934,7 +1936,7 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
       if (/更好|更全面|更创新|更有效|更先进|优于/.test(card.diff)) {
         report(makeIssue(
           'comparison.diff.vague',
-          'error',
+          'warning',
           `对照卡 ${card.id} 的 diff 只写了"更好"一类判断：没有说清差在哪`,
           [relative],
           requirement,
@@ -2377,7 +2379,7 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
     // `lesson` is exempt: the source of a lesson ledger is the act of retiring
     // a route, and every entry must cite something (`lesson.cite.missing`), so
     // it still traces back to a specific piece of evidence rather than a rule.
-    if (group === '' || group === 'ruling' || group === 'lesson') continue
+    if (group === '' || group === 'ruling' || group === 'lesson' || group === 'style') continue
     checkGroups.add(group)
   }
   const liveRulings = input.rulings.rulings.filter((ruling) => ruling.dropped === undefined)
@@ -2486,14 +2488,79 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
       if (text === null) continue
       if (sha256Text(text) === sha) continue
       checked.push('artifact.hash')
-      warnings.push(makeIssue(
+      errors.push(makeIssue(
         'artifact.hash.drift',
-        'warning',
+        'error',
         `${path} 的内容与写通道记下的哈希不符：它在上一次写入之后被别的方式改过`,
         [path, 'ledger/events.jsonl'],
         `artifact:${path}`,
         '用 research_write_artifact 重写一次，让账本记下新的哈希；如果改动来自绕过写通道的工具，先查清是谁改的',
       ))
+    }
+  }
+
+  // ── 文风：软约束，只在 warnings ───────────────────────────────────────────
+  // 文风是内容，不是交付物的骨架：它不挡门禁，但也不能写完一次就消失。这里
+  // 把写作时那张提示单（样式脚本给的问题）汇总进审计，门禁、工作台与开工简报
+  // 都会持续看到它。只报前三个规则族，避免一份草稿把提醒刷成一堵墙。
+  {
+    const STYLE_PATTERNS = [
+      'plan.md',
+      'handoff.md',
+      'literature/survey.md',
+      'literature/novelty.md',
+      'experiments/*/verdict.md',
+      'paper/main.tex',
+      'reviews/*/review.md',
+      'reviews/*/comments.md',
+      'other/assets/*.md',
+    ]
+    const examples = await readText(root, 'other/assets/voice-examples.md')
+    const baseline = examples === null ? undefined : lengthBaseline(examples, 'other/assets/voice-examples.md')
+    const files = new Set<string>()
+    for (const pattern of STYLE_PATTERNS) {
+      for (const file of await filesForCard(root, pattern)) {
+        if (file === 'other/assets/voice-examples.md') continue
+        if (isProsePath(file)) files.add(file)
+      }
+    }
+    if (baseline === undefined && files.size > 0) {
+      checked.push('style')
+      warnings.push(makeIssue(
+        'style.baseline.missing',
+        'warning',
+        examples === null
+          ? `项目里已经有 ${String(files.size)} 份正文，还没有 other/assets/voice-examples.md：句长校准没有示例语料`
+          : 'other/assets/voice-examples.md 不足 8 句，量不出句长分布：先补到 2–4 段完整段落',
+        ['other/assets/voice-examples.md'],
+        'style:baseline',
+        '把 2–4 段读过的论文正文（带 arXiv/DOI 和一句「这段的逻辑在做什么」）放进 other/assets/voice-examples.md；没有它，句长检查只用固定上限，量不出什么算贴合示例',
+      ))
+    }
+    for (const file of [...files].sort()) {
+      const text = await readText(root, file)
+      if (text === null) continue
+      const report = checkStyle(text, { path: file, ...(baseline === undefined ? {} : { baseline }) })
+      if (report.issues.length === 0) continue
+      checked.push(`style:${file}`)
+      const grouped = new Map<string, { issue: StyleIssue; count: number }>()
+      for (const issue of report.issues) {
+        const entry = grouped.get(issue.code)
+        if (entry === undefined) grouped.set(issue.code, { issue, count: 1 })
+        else entry.count += 1
+      }
+      const rows = [...grouped.values()]
+      for (const [index, row] of rows.slice(0, 3).entries()) {
+        const more = index === 2 && rows.length > 3 ? `；另有 ${String(rows.length - 3)} 类` : ''
+        warnings.push(makeIssue(
+          row.issue.code,
+          'warning',
+          `${file} L${String(row.issue.line)}：${row.issue.message}${row.count > 1 ? `（同类共 ${String(row.count)} 条）` : ''}${more}`,
+          [file],
+          `style:${file}`,
+          row.issue.fix,
+        ))
+      }
     }
   }
 

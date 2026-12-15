@@ -838,7 +838,7 @@ test('a comparison card anchored to what we read passes; each broken anchor is n
     // A diff that says "better" instead of "different".
     for (const diff of ['我们的方法更好，因为它结合了多种机制', '相比现有工作更全面', '我们的做法更创新']) {
       await writeFile(join(root, 'comparisons/cmp-0001.yaml'), comparisonDoc({ diff }))
-      assert.ok(has((await audit(root, 'frame')).errors, 'comparison.diff.vague'), diff)
+      assert.ok(has((await audit(root, 'frame')).warnings, 'comparison.diff.vague'), diff)
     }
 
     // A check that points at no number, table, figure or path.
@@ -1046,7 +1046,7 @@ test('a stale handoff is reported, and a missing one after enough work is too', 
     await writeFile(join(root, 'plan.md'), planDoc({ version: 2 }))
     await writeFile(join(root, 'handoff.md'), HANDOFF_OLD)
     const stale = await audit(root, 'frame')
-    assert.ok(has(stale.warnings, 'handoff.stale'), codes(stale.warnings).join(','))
+    assert.ok(has(stale.errors, 'handoff.stale'), codes(stale.errors).join(','))
 
     await writeFile(join(root, 'handoff.md'), '---\nat: "2026-12-08T15:40:00+08:00"\n---\n# 交接\n')
     const invalid = await audit(root, 'frame')
@@ -1323,11 +1323,11 @@ test('a contract file edited outside the write channel is reported by its record
       project: 'p',
     })
     const clean = await audit(root, 'frame')
-    assert.equal(has(clean.warnings, 'artifact.hash.drift'), false, codes(clean.warnings).join(','))
+    assert.equal(has(clean.errors, 'artifact.hash.drift'), false, codes(clean.errors).join(','))
     // Edited behind the channel's back.
     await writeFile(join(root, 'plan.md'), '---\nversion: 1\nclaim: 换了一句。\n---\n正文\n')
     const drifted = await audit(root, 'frame')
-    assert.ok(has(drifted.warnings, 'artifact.hash.drift'), codes(drifted.warnings).join(','))
+    assert.ok(has(drifted.errors, 'artifact.hash.drift'), codes(drifted.errors).join(','))
   } finally {
     await rm(ws, { recursive: true, force: true })
   }

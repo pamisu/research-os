@@ -34,7 +34,7 @@
 
 ### 1.1 装在哪里
 
-仓库根目录就是插件包本身：`package.json` 的 `name` 是 `research-os`，版本 `0.0.1`。
+仓库根目录就是插件包本身：`package.json` 的 `name` 是 `research-os`，版本 `0.0.2`。
 构建产出两个文件：
 
 - 宿主插件：`lib/index.js`
@@ -48,7 +48,7 @@
 ```sh
 pnpm install
 pnpm build                      # tsc + tsdown，产出 lib/
-pnpm pack                       # 产出 research-os-0.0.1.tgz
+pnpm pack                       # 产出 research-os-0.0.2.tgz
 ```
 
 然后在 DSH 的 **Plugins** 页点「添加插件」，选这个 tarball；或者用 `plugin_manager` 工具的
@@ -58,7 +58,7 @@ pnpm pack                       # 产出 research-os-0.0.1.tgz
 
 ```sh
 pnpm typecheck                  # tsc --noEmit
-pnpm test                       # 282 个用例，导入 lib/types/**
+pnpm test                       # 283 个用例，导入 lib/types/**
 pnpm run facts                  # 文档引用的全部计数
 pnpm run align                  # 文档与代码对齐
 pnpm run accept                 # 单入口写通道验收（进程内，不联网）
@@ -196,14 +196,14 @@ pnpm run demo --workspace /path/to/workspace
 | 重写裁决账时改了人的原话或规则 | 写通道拒绝（409）：`quote` 与 `rule` 只有人能改，模型只能补 `accident` |
 | 一段被回退三次以上 | 门禁报 `stalled`，`/ros-next` 只给一个动作：把方向问题说给人；人写一条 `clears_stall: true` 的裁决才继续 |
 | 裁决还没写 `accident` | 审计提醒 `ruling.accident.missing`：说不出这条规则防的是哪次事故，它以后没理由被删 |
-| 合同文件在写通道之外被改过 | 审计提醒 `artifact.hash.drift`：内容与账本记下的哈希不符，用通道重写一次 |
+| 合同文件在写通道之外被改过 | 审计错误 `artifact.hash.drift`：内容与账本记下的哈希不符，用通道重写一次，门禁会挡住 |
 | 教训没有 `revive_if` | 审计错误 `lesson.revive.missing`：没有复活条件的教训等于没认真考虑过那条路线 |
 | 回退过，但教训账里没有对应的教训 | 审计错误 `lesson.missing`：有路线被放弃了，没人写它为什么死 |
 | 教训说碎片进了某个文档，但那个文档不存在 | 审计错误 `lesson.salvage.dangling`：先写碎片，再清退 |
 | 清退时教训缺 `route`、`why`、`cite` 或 `revive_if`，或碎片文档还没写 | **工具直接拒绝**：先记教训再删，字段不齐不动手 |
 | 对照卡的 `cite` 解析不到检索记录或 bib | 审计错误：引文要有出处 |
 | 对照卡的引文在本地全文里找不到 | 审计错误（有 `literature/text/*.txt` 时；没有全文降为警告并写「未核验」） |
-| 对照卡的差异句写「更好/更全面/更创新」 | 审计错误：差异要具体到哪一步、哪一个数 |
+| 对照卡的差异句写「更好/更全面/更创新」 | 审计警告：差异要具体到哪一步、哪一个数；它只提醒，不挡门禁 |
 | 立题段缺「缺口」「方法」对照卡，或实证/成稿段缺对应那张 | 门禁错误：每格至少要一张带原文引文的对照卡 |
 | A 类近邻的 `search-log` 里 `depth` 不是 `full` | 审计错误：只读摘要不能当读过全文 |
 | A 类近邻缺 `claim_scope_check` | schema 拒绝：要写清论文宣称 vs 实验覆盖 |
@@ -423,13 +423,13 @@ AI 每次都会在回复末尾报三行：这次写了什么、还缺什么、�
 
 它只有三节。第一节「现在在哪」写 3 到 6 句，写清哪个阶段、方案第几版、这一轮按决定做了什么、现在卡在哪。第二节「下一步」写 2 到 3 句，第一句就是一个动作，写清先打开哪个文件或先敲哪条命令。第三节「悬而未决与坑」写 0 到 5 条，写清什么在等人定、什么还没定、什么踩过一次别再踩。frontmatter 只有三个字段：`at`、`stage`、`plan_version`。`at` 写本地时间并加引号，否则 YAML 会把它当成 UTC。
 
-**收工敲 `/ros-session 记录`。** 它把这一轮写进 `handoff.md`，覆盖上一份。开工不用敲命令。任何技能的开工简报都会带上这份交接，不只是 `/ros-session`。简报里是写的时间、阶段、方案版本、之后账本多了几条事件、下一步、悬而未决前两条。`/ros-next` 的「现状」会带上交接状态：什么时候写的、是否落后；没有交接就提示 `/ros-session`。落后了就用 `/ros-session 接手`，不要照着旧交接直接干。
+**收工敲 `/ros-session 记录`。** 它把这一轮写进 `handoff.md`，覆盖上一份。它是每个阶段的必交产物，缺失、格式不对或落后都会挡住门禁；每个技能（不只是 `/ros-session`）的开工简报都会带上这份交接。简报里是写的时间、阶段、方案版本、之后账本多了几条事件、下一步、悬而未决前两条。`/ros-next` 的「现状」会带上交接状态：什么时候写的、是否落后；没有交接就提示 `/ros-session`。落后了就用 `/ros-session 接手`，不要照着旧交接直接干。
 
 **接手敲 `/ros-session 接手`。** 它读交接，再回文件核对四件事：阶段与方案版本、门禁现状、交接点名的文件、下一步的前置。对不上就点名，然后只给一个下一步。接手只读，不改判决、冻结表、主张状态。
 
 记忆放在项目文件里，不放在 DSH 宿主的会话日志里，也不放外部记忆 MCP 服务。会话日志换机器、换模型读不到；外部服务不在项目目录里，评审、git、`/ros-doctor` 都看不见。账本自动记过程，交接记判断。摘要靠人敲 `/ros-session` 更新，跟「阶段只能人推进」是同一条原则。
 
-交接不是门禁产物，可选。审计对它有三条警告，都不挡门禁：`handoff.invalid`（读不出来）、`handoff.stale`（之后超过 20 条事件、阶段变了或方案版本变了）、`handoff.missing`（项目跑了 30 条事件还没有交接）。
+交接是每段的必交产物，跟着门禁走。文件缺失、schema 不过、正文三节不全或空节都会挡住阶段推进。审计另外报三条：`handoff.invalid`（读不出来，警告）、`handoff.stale`（之后超过 20 条事件、阶段变了或方案版本变了，错误）、`handoff.missing`（项目跑了 30 条事件还没有交接，警告）。
 
 ---
 
@@ -543,9 +543,9 @@ AI 每次都会在回复末尾报三行：这次写了什么、还缺什么、�
 | AI 说“受控面只能经框架写入” | 它没拿到许可，或 skill 名不匹配 | 用对应段命令重开一次许可 |
 | AI 反复说“需要人类决定” | 这是对的，它在拒绝代你作主 | 你敲 `/ros-pass`，或把想法记成 `/ros-rule` |
 | AI 说某条产物过期 | `plan.md` 升过版，那份文件还是旧版 | 让它按新版重写并更新 `based_on_plan`；这条路不要了，就写教训再清退 |
-| 审计警告 `handoff.invalid` | `handoff.md` 读不出来：缺 frontmatter 或三节之一 | 按 `cards/handoff.yaml` 重写；或敲 `/ros-session 记录` |
-| 审计警告 `handoff.stale` | 交接之后超过 20 条事件，或阶段、方案版本变了 | 收工前 `/ros-session 记录` 重写；接手先回文件核对 |
-| 审计警告 `handoff.missing` | 项目跑了 30 条事件，还没有 `handoff.md` | 敲 `/ros-session 记录` 记一份；它可选，不挡门禁 |
+| 门禁缺 `handoff.md` 或审计警告 `handoff.invalid` | 交接是每段必交产物；文件缺失或读不出来 | 敲 `/ros-session 记录` 写一份；或按 `cards/handoff.yaml` 重写 |
+| 审计错误 `handoff.stale` | 交接之后超过 20 条事件，或阶段、方案版本变了 | 收工前 `/ros-session 记录` 重写；接手先回文件核对 |
+| 审计警告 `handoff.missing` | 项目跑了 30 条事件，还没有 `handoff.md` | 敲 `/ros-session 记录` 记一份；门禁的必交清单也会报缺它 |
 | 界面某个图/数字是空的 | 对应字段没写 | 按提示补 `baseline_*`/`per_fold`+`fold_split`/`components`/`\caption` |
 | 图墙里的图裂了 | 文件不在或扩展名不支持 | 检查 `paper/figures/`（图只在成稿段产生） |
 | 改了文件界面没变 | 未刷新 | 点右上「刷新」 |

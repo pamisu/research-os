@@ -4,7 +4,7 @@
 项目文件是唯一真相，会话是唯一写入通道，插件里的工作台是唯一展示通道：文件只在人敲
 `/ros-*` 命令打开的那一轮里，经 `research_write_artifact` 落盘；界面只读，不写任何东西。
 
-当前版本 **0.0.1**，未发布到 registry，仓库公开在 github.com/pamisu/research-os，接口与文件合同都可能改。
+当前版本 **0.0.2**，未发布到 registry，仓库公开在 github.com/pamisu/research-os，接口与文件合同都可能改。
 
 ## 它想解决什么
 
@@ -82,7 +82,7 @@ cards/          9 张写作卡：每份产物该有哪些节、每节的形状�
 lexicon/        全局词表，新项目会拷一份到 other/assets/lexicon.yaml
 evals/          技能 eval 的 fixture 与协议
 scripts/        构建之外的检查：facts、align、style、diagrams、验收
-test/           282 个测试用例，导入 tsc 产物
+test/           283 个测试用例，导入 tsc 产物
 docs/           架构、框架详解、使用手册、文风、权限模型、暂缓项
 build/          从上游 vendored 的客户端构建预设（MIT，见 NOTICE）
 lib/            构建产物（不提交）
@@ -92,7 +92,7 @@ lib/            构建产物（不提交）
 
 ```sh
 pnpm build          # tsc 出类型，tsdown 出宿主与浏览器 bundle
-pnpm test           # 282 个测试，导入 lib/types/*
+pnpm test           # 283 个测试，导入 lib/types/*
 pnpm run eval       # 技能清单与反例
 pnpm run accept     # 单入口写通道的验收走查（不起服务器）
 pnpm run facts      # 文档引用的每个计数
@@ -107,7 +107,7 @@ pnpm run align      # 文档与代码对齐；-- --fix 修表格里的数字
 | 想看什么 | 去哪里 |
 |---|---|
 | 一张图看懂分层、三段、武装回合、词表 | [docs/architecture.md](docs/architecture.md) |
-| 框架详解：不变量、门禁、内核逐个文件、审计 117 条 | [docs/framework.md](docs/framework.md) |
+| 框架详解：不变量、门禁、内核逐个文件、审计 118 条 | [docs/framework.md](docs/framework.md) |
 | 装好之后每天按什么顺序点 | [docs/USER-GUIDE.md](docs/USER-GUIDE.md) |
 | 写文档与写正文的规则 | [docs/STYLE.md](docs/STYLE.md) |
 | 为什么写入只能经框架 | [docs/permission-model.md](docs/permission-model.md) |

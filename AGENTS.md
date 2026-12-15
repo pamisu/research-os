@@ -57,7 +57,7 @@ cards/                    9 张写作卡
 lexicon/                  全局词表（项目会拷一份）
 evals/fixtures/           五份能过自己门禁的项目，验收与演示都从这里生成
 scripts/                  facts、align、style、eval、验收、图表
-test/                     282 个用例
+test/                     283 个用例
 docs/                     架构、框架详解、使用手册、文风、权限模型、暂缓项
 ```
 

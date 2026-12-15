@@ -1061,13 +1061,14 @@ included:
     assert.ok(unresolved.errors.some((item) => item.code === 'comparison.cite.unresolved' && item.message.includes('2699.99999')),
       codes(unresolved).join(','))
 
-    // "更好" is not a difference: the card has to say at which step, which量.
+    // "更好" is not a difference. The check is soft because it is a wording
+    // check: it should guide the rewrite, not stop a stage.
     await writeFile(join(root, 'comparisons/cmp-0001.yaml'), COMPARISON.replace(
       'diff: 判定对象从单次调用换成会话累计效果',
       'diff: 我们的方法更好也更全面',
     ))
     const vague = await audit(root, 'frame')
-    assert.ok(vague.errors.some((item) => item.code === 'comparison.diff.vague'), codes(vague).join(','))
+    assert.ok(vague.warnings.some((item) => item.code === 'comparison.diff.vague'), codes(vague).join(','))
 
     // The check is "how do we see it happened": a number, a table, a figure or
     // a path. A sentence with none of those cannot be checked by anyone.

@@ -217,6 +217,27 @@ async function passingFrame(root) {
     'metrics: [ASR]', 'unexplained: [拦截后换路径是否被低估]', '---', '# 调研', '']
   for (const [title, body] of SURVEY_SECTIONS) survey.push(`## ${title}`, '', body, '')
   await writeFile(join(root, 'plan.md'), PASSING_PLAN)
+  await writeFile(join(root, 'handoff.md'), [
+    '---',
+    'at: "2026-12-15T11:00:00+08:00"',
+    'stage: frame',
+    'plan_version: 1',
+    '---',
+    '# 交接',
+    '',
+    '## 现在在哪',
+    '',
+    '立题段完成，方案 v1，等人类通过。',
+    '',
+    '## 下一步',
+    '',
+    '让人看门禁后敲 /ros-pass。',
+    '',
+    '## 悬而未决与坑',
+    '',
+    '- 对照卡引文还没有本地全文。',
+    '',
+  ].join('\n'))
   await writeFile(join(root, 'literature/survey.md'), survey.join('\n'))
   await writeFile(join(root, 'literature/novelty.md'), PASSING_NOVELTY)
   await writeFile(join(root, 'literature/search-log.yaml'), PASSING_SEARCH_LOG)
