@@ -37,6 +37,8 @@ import type { Stage, StageGate } from './kernel/stage.js'
 import { STAGES, checkStage, isStage, readStage } from './kernel/stage.js'
 import { assertCanWriteWith, crossesStage, isReadOnlySkill, ownerStage } from './kernel/capability.js'
 import { ArtifactError, normalizeArtifactPath, writeArtifact } from './kernel/write.js'
+import type { PaperSource, PaperSources } from './kernel/paper-source.js'
+import { readPaperSources, targetNameOf } from './kernel/paper-source.js'
 import type { ProjectRoot } from './kernel/surface.js'
 import { buildContext, readSelection, writeSelection } from './kernel/context.js'
 import { appendEvent, readEvents } from './kernel/ledger.js'
@@ -434,7 +436,7 @@ export const RESEARCH_OS_HINT = [
   '- Inside an armed turn, call `research_context` for stage/gate/plan/rulings, and write contract files with `research_write_artifact` passing `skill` = the armed skill.',
   '- `other/` and paths outside project roots are unrestricted: put scripts and data there freely.',
   '- Stage and the ledgers are human authority. Never edit project.yaml stage: the human passes with `/ros-pass`, rolls back with `/ros-back <理由>`. Never decide for the human: their words are transcribed verbatim into `rulings/rulings.yaml` (they type `/ros-rule <一句话>`, or `/ros-rule drop <id> <理由>` to retire a rule whose accident can no longer happen); every ruling should then carry an `accident` line, and `quote`/`rule` stay untouchable. There is no approval card and no open decision.',
-  '- `plan.md` is the only plan and describes only the current one: no history, no alternatives, no archive section. A dead route leaves one lesson in `lessons/lessons.yaml` (route / why / cite / revive_if / salvaged) and its files are deleted by `research_retire`, after the useful fragments have been written into an ordinary note. Numbers the route produced stay in `evidence/frozen.yaml` tagged `retired_by`: quotable in prose, never support. Never keep debris with an `archived` label: a project that keeps every route it tried stops having a plan.',
+  '- `plan.md` is the only plan and describes only the current one: no history, no alternatives, no archive section. It can be revised in any stage: the channel bumps `version`, claims re-declare, evidence keeps its version. A dead route leaves one lesson in `lessons/lessons.yaml` (route / why / cite / revive_if / salvaged) and its files are deleted by `research_retire`, after the useful fragments have been written into an ordinary note. Numbers the route produced stay in `evidence/frozen.yaml` tagged `retired_by`: quotable in prose, never support. Never keep debris with an `archived` label: a project that keeps every route it tried stops having a plan.',
   '- Creating a project is human-only too: point the human at `/ros-project new <id> <dir> [title]`. When they ask "what next", the answer is `/ros-next`.',
   '- `research_pass` and `research_back` always refuse; they exist only to return that pointer.',
   // Delivered as files too, but a rule the model never reads is not a rule. Four
@@ -1169,7 +1171,7 @@ export function apply(rootCtx: Context, config?: unknown): void {
       )
       const root = await rootOf(context.workspace, context.entry)
       // The gate is per stage; a stage the project has not reached is checked
-      // read-only (no pollution scan, no audit), which is what a preview needs.
+      // read-only (no later-stage scan, no audit), which is what a preview needs.
       const stage: Stage = isStage(args.stage) ? args.stage : await readStage(root)
       const structure = await structureReport(root)
       const gate = await checkStage(root, stage, { structure, lifecycle: context.entry.lifecycle })
@@ -1268,10 +1270,11 @@ export function apply(rootCtx: Context, config?: unknown): void {
 
   ctx.tools.register(defineTool({
     name: 'research_write_artifact',
-    description: 'Write one Research OS contract file (plan, comparisons, rulings, lessons, frozen, claims, survey, novelty, prereg, results, verdict, paper, review, other manifest). Requires a skill armed by a /ros-* command in this turn; validates the schema and appends to the ledger. Refuses paths outside the contract, project.yaml and ledger/.',
+    description: 'Write one Research OS contract file (plan, comparisons, rulings, lessons, frozen, claims, survey, novelty, prereg, results, verdict, paper, review, other manifest). Requires a skill armed by a /ros-* command in this turn; validates the schema and appends to the ledger. Writing plan.md works in any stage: the channel bumps its version by one when the content changes, ignores a submitted version, and records the amendment; the stage does not move. Refuses paths outside the contract, project.yaml and ledger/. Give content, or give source to copy an existing text file (a shared full-text library outside the project roots, another project\'s literature/text/) without carrying its bytes through the model.',
     parameters: {
-      path: { type: 'string', description: 'Project-relative contract path, e.g. claims/claims.yaml.', required: true },
-      content: { type: 'string', description: 'Complete file content.', required: true },
+      path: { type: 'string', description: 'Project-relative contract path, e.g. claims/claims.yaml. For a batch copy, write literature/text (each file keeps its source name).', required: true },
+      content: { type: 'string', description: 'Complete file content. Give exactly one of content / source.' },
+      source: { type: 'string', description: 'What to copy in: a path (absolute, workspace-relative, or project-relative), an arXiv id alone (2609.30217: searched in the workspace library and every registered project, this one first), a .pdf (converted with pdftotext), a directory (every .txt/.pdf in it), or several of those separated by newlines/commas. Give exactly one of content / source.' },
       skill: { type: 'string', description: 'The skill armed by the human command that opened this turn, e.g. ros-frame. Must match the host-side permit.', required: true },
       rebuilt_from: { type: 'string', description: 'Maintenance turns only: project-relative path of the existing file this content is carried over from. Required when a maintenance turn writes an artifact owned by a later stage.' },
       schema: {
@@ -1306,13 +1309,100 @@ export function apply(rootCtx: Context, config?: unknown): void {
       const mismatch = permitProjectMismatch(currentPermit(currentSessionId(ctx))?.project, context.entry.id, armed)
       if (mismatch !== undefined) return textResult(mismatch)
       const root = await rootOf(context.workspace, context.entry)
-      // Path normalization first: it owns the messages for kernel-owned files.
-      const path = normalizeArtifactPath(typeof args.path === 'string' ? args.path : '')
+      const stage = await readStage(root)
+      const authority = currentAuthority(currentSessionId(ctx)) ?? 'stage'
+      // Bytes either arrive in `content` or from `source`: an arXiv id, a path, a
+      // directory, or a list of those. The host reads the file, so a full text
+      // costs one call instead of tens of thousands of tokens, and a batch costs
+      // one call instead of one call per paper.
+      const given = [args.content, args.source].filter((value) => typeof value === 'string' && value.trim() !== '')
+      if (given.length !== 1) {
+        return textResult('Error: content 与 source 必须且只能给一个：content 直接写正文，source 复制已有的全文（编号、路径、目录或一列）。')
+      }
+      const declared = typeof args.path === 'string' ? args.path.trim() : ''
+      let contentText = typeof args.content === 'string' ? args.content : ''
+      let sourceLabel: string | undefined
+      let sourceNote: string | undefined
+      if (typeof args.source === 'string') {
+        let sources: PaperSources
+        try {
+          sources = await readPaperSources({
+            workspacePath: context.workspace.path,
+            targetRoot: root,
+            roots: await projectRootsOf(context.workspace.path),
+            raw: args.source,
+          })
+        } catch (error) {
+          return textResult(`Error: ${error instanceof Error ? error.message : String(error)}`)
+        }
+        if (sources.batch) {
+          // One call for many papers. Each paper still gets its own contract
+          // write and its own ledger row, so the bookkeeping stays per-paper.
+          if (declared.replace(/\\/g, '/').replace(/\/+$/, '') !== 'literature/text') {
+            return textResult('Error: 批量复制时 path 写 literature/text，每篇的文件名按源文件名落。')
+          }
+          const wrote: string[] = []
+          const skipped: string[] = []
+          let alreadyThere = 0
+          for (const item of sources.items) {
+            const target = `literature/text/${targetNameOf(item.absolute)}`
+            let normalized: string
+            try {
+              normalized = normalizeArtifactPath(target)
+              assertCanWriteWith(authority, stage, normalized)
+            } catch (error) {
+              skipped.push(`${target}（${error instanceof Error ? error.message : String(error)}）`)
+              continue
+            }
+            const existing = await readFile(resolve(root, normalized), 'utf8').catch(() => null)
+            if (existing === item.text) {
+              skipped.push(`${normalized}（已存在，内容相同）`)
+              alreadyThere += 1
+              continue
+            }
+            if (existing !== null) {
+              skipped.push(`${normalized}（已存在且内容不同，没覆盖）`)
+              continue
+            }
+            await writeArtifact(root, {
+              path: normalized,
+              content: item.text,
+              source: item.relative,
+              project: context.entry.id,
+              skill: armed,
+            })
+            wrote.push(`${normalized} ← ${item.relative}${item.converted ? '（PDF 转成的文本）' : ''}`)
+          }
+          if (wrote.length === 0) {
+            if (alreadyThere === sources.items.length) {
+              return textResult(`这 ${String(alreadyThere)} 篇已经在 literature/text/ 了（内容相同），没有再写。`)
+            }
+            return textResult(['Error: 一篇也没复制。', ...skipped.slice(0, 8).map((line) => `- ${line}`)].join('\n'))
+          }
+          return textResult([
+            `copied ${String(wrote.length)} 篇到 literature/text/`,
+            ...wrote.slice(0, 12),
+            ...(wrote.length > 12 ? [`…还有 ${String(wrote.length - 12)} 篇`] : []),
+            ...(skipped.length === 0 ? [] : [`跳过 ${String(skipped.length)}：${skipped.slice(0, 6).join('；')}`]),
+            '复制只是字节：进 literature/search-log.yaml 的 included 才算读过（depth 自己判），A 类的引句仍要对本项目这份文件核。',
+          ].join('\n'))
+        }
+        const read = sources.items[0] as PaperSource
+        contentText = read.text
+        sourceLabel = read.relative
+        const notes = [
+          read.converted ? 'PDF 转成的文本' : '',
+          read.alternatives.length === 0
+            ? ''
+            : `也找到 ${read.alternatives.join('、')}（要那一份就把它的路径写全）`,
+        ].filter((item) => item !== '')
+        sourceNote = notes.length === 0 ? undefined : notes.join('；')
+      }
+      // Path normalization: it owns the messages for kernel-owned files.
+      const path = normalizeArtifactPath(declared)
       // Authority capability: a stage turn writes from its own stage on; a
       // maintenance turn may write any artifact, but only by carrying an
       // existing file forward (docs/permission-model.md, I3).
-      const stage = await readStage(root)
-      const authority = currentAuthority(currentSessionId(ctx)) ?? 'stage'
       try {
         assertCanWriteWith(authority, stage, path)
       } catch (error) {
@@ -1335,7 +1425,8 @@ export function apply(rootCtx: Context, config?: unknown): void {
       }
       const result = await writeArtifact(root, {
         path,
-        content: typeof args.content === 'string' ? args.content : '',
+        content: contentText,
+        ...(sourceLabel === undefined ? {} : { source: sourceLabel }),
         ...(typeof args.schema === 'string' ? { schema: args.schema as never } : {}),
         ...(rebuiltFrom === '' ? {} : { rebuiltFrom }),
         project: context.entry.id,
@@ -1344,7 +1435,7 @@ export function apply(rootCtx: Context, config?: unknown): void {
       // The card is what the model wrote against; the table says where each
       // section landed, so the next edit targets a section instead of re-reading
       // the file it just produced.
-      const written = typeof args.content === 'string' ? args.content : ''
+      const written = contentText
       const writtenCard = cardForPath(result.path)
       // The receipt reports shape, not quota. When the project states a venue
       // budget, the same share numbers also come out as pages.
@@ -1368,17 +1459,22 @@ export function apply(rootCtx: Context, config?: unknown): void {
       if (isProsePath(path) || policedProse) anchors.push(VOICE_RECEIPT)
       const vocabulary = await vocabularySection(root, path, written)
       if (vocabulary !== '') anchors.push(vocabulary)
-      // A derived artifact without a version silently becomes stale on the next
-      // plan revision. Say the version at the moment of writing, because a rule
-      // read at the top of a turn does not survive to the write.
+      // A derived artifact without a version cannot say which plan it came
+      // from. Say the version at the moment of writing, because a rule read at
+      // the top of a turn does not survive to the write.
       if (path !== 'plan.md' && !/^other\//.test(path)) {
         const planState = await readPlanState(root)
         if (planState.version !== null && !/(^|\n)based_on_plan\s*:/.test(written)) {
-          anchors.push(`版本：plan.md 现在是 v${String(planState.version)}。这份产物没写 based_on_plan，补一行 \`based_on_plan: ${String(planState.version)}\`（markdown 放 frontmatter，yaml 放顶层），否则方案下次升版时它会被判过期。`)
+          anchors.push(`版本：plan.md 现在是 v${String(planState.version)}。这份产物没写 based_on_plan，补一行 \`based_on_plan: ${String(planState.version)}\`（markdown 放 frontmatter，yaml 放顶层），否则看不出它基于哪一版；立题文档与 claims 落后会被要求重签，证据只是溯源。`)
         }
       }
       return textResult([
-        `wrote ${result.path} (${String(result.bytes)} bytes${result.schema === undefined ? '' : `, schema ${result.schema}`})`,
+        `${result.plan?.changed === false ? 'unchanged' : 'wrote'} ${result.path} (${String(result.bytes)} bytes${result.schema === undefined ? '' : `, schema ${result.schema}`})`,
+        ...(result.plan === undefined
+          ? []
+          : [`plan: ${result.plan.from === null ? '(无版本)' : `v${String(result.plan.from)}`} → v${String(result.plan.to)}${result.plan.from === null ? '（由写入通道定版）' : result.plan.bumped ? '（版本由写入通道加一）' : '（内容没变，不升版）'}`]),
+        ...(sourceLabel === undefined ? [] : [`source: ${sourceLabel}（sha256 ${result.sha256.slice(0, 12)}，账本记着这一行）`]),
+        ...(sourceNote === undefined ? [] : [`source: ${sourceNote}`]),
         ...result.warnings.map((warning) => `warning: ${warning}`),
         ...table,
         ...anchors,
@@ -1480,8 +1576,8 @@ export function apply(rootCtx: Context, config?: unknown): void {
             : `留在冻结表里的数字（标 ${result.lesson.id}，可写进正文讲清退，不可当支撑）：${result.frozenKept.join('、')}`,
           ...result.warnings.map((warning) => `warning: ${warning}`),
           state.stale.length === 0
-            ? '过期产物已清空：门禁不再因为旧路线阻塞'
-            : `还剩 ${String(state.stale.length)} 个过期产物：${state.stale.map((item) => item.path).join('、')}；重写它们或接着清退`,
+            ? '待重签项已清空：门禁不再因为旧版方案阻塞'
+            : `还剩 ${String(state.stale.length)} 个待重签项：${state.stale.map((item) => item.path).join('、')}；内容没变就只改 based_on_plan，证据不用清退`,
           '下一步：方案只描述当前这一条路；清退过的路线不许再当方案写回去，除非教训账里的 revive_if 成立。',
         ].join('\n'))
       } catch (error) {

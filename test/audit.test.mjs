@@ -773,7 +773,7 @@ test('two lessons about the same route are an error, and the ledger has a ceilin
   }
 })
 
-test('a rollback with no lesson at all is an error: the abandoned route cannot be forgotten', async () => {
+test('a rollback without a lesson stops being an error: only retirement owes a lesson', async () => {
   const { ws, root } = await project()
   try {
     await mkdir(join(root, 'ledger'), { recursive: true })
@@ -784,24 +784,32 @@ test('a rollback with no lesson at all is an error: the abandoned route cannot b
       project: 'p',
       data: { from: 'prove', to: 'frame', reason: '这条路走不通', planVersion: 2 },
     })}\n`)
-    const forgotten = await audit(root, 'frame')
-    assert.ok(has(forgotten.errors, 'lesson.missing'))
+    const after = await audit(root, 'frame')
+    // Moving a stage back is not the act of abandoning a route; the retired
+    // route owes a lesson only when `research_retire` actually removes it.
+    assert.equal(has(after.errors, 'lesson.missing'), false)
+    assert.equal(has(after.errors, 'lesson.coverage.partial'), false)
+  } finally {
+    await rm(ws, { recursive: true, force: true })
+  }
+})
 
-    await mkdir(join(root, 'lessons'), { recursive: true })
-    await writeFile(join(root, 'lessons/lessons.yaml'), [
-      'version: 1',
-      'project: p',
-      'lessons:',
-      '  - id: les-0001',
-      '    route: 加长历史窗口',
-      '    why: 窗口加长后逃逸率回到 43%，完成率掉了 3 个百分点',
-      '    cite: plan.md',
-      '    revive_if: 交换曲线显示逃逸主要来自窗口过期时',
-      '    retired_plan: 1',
-      '    salvaged: []',
-    ].join('\n'))
-    const recorded = await audit(root, 'frame')
-    assert.equal(recorded.errors.some((item) => item.code === 'lesson.missing'), false)
+test('a plan version lowered behind the ledger is an error: the plan cannot silently become current again', async () => {
+  const { ws, root } = await project()
+  try {
+    await writeFile(join(root, 'plan.md'), '---\nversion: 1\n---\n正文\n')
+    await mkdir(join(root, 'ledger'), { recursive: true })
+    await writeFile(join(root, 'ledger/events.jsonl'), `${JSON.stringify({
+      ts: '2026-12-06T00:00:00.000Z',
+      type: 'plan.amend',
+      actor: 'ai',
+      project: 'p',
+      skill: 'ros-prove',
+      generated: ['plan.md'],
+      data: { from: 1, to: 3 },
+    })}\n`)
+    const regressed = await audit(root, 'prove')
+    assert.ok(has(regressed.errors, 'plan.version.regressed'), codes(regressed.errors).join(','))
   } finally {
     await rm(ws, { recursive: true, force: true })
   }
@@ -1333,9 +1341,10 @@ test('a contract file edited outside the write channel is reported by its record
   }
 })
 
-test('a claim is invalidated at its own level: stale support, changed file, contested state', async () => {
-  // D3: a rollback used to invalidate the whole stage. The claim that rests on the
-  // changed evidence is the one that has to be re-confirmed; the rest keep standing.
+test('old-plan support is reported, a changed file is an error, contested still blocks the manuscript', async () => {
+  // A plan revision no longer invalidates the evidence: the claim that cites it
+  // is re-declared against the current version. Evidence keeps its old version
+  // as provenance, so the audit reports it as a warning rather than a deadline.
   const { ws, root } = await project()
   try {
     await mkdir(join(root, 'claims'), { recursive: true })
@@ -1359,7 +1368,8 @@ test('a claim is invalidated at its own level: stale support, changed file, cont
       '      - {kind: experiment, ref: experiments/e1/verdict.md}',
     ]))
     const stale = await audit(root, 'prove')
-    assert.ok(has(stale.errors, 'claim.support.stale'), codes(stale.errors).join(','))
+    assert.ok(has(stale.warnings, 'claim.support.stale'), codes(stale.warnings).join(','))
+    assert.equal(has(stale.errors, 'claim.support.stale'), false)
 
     // Contested is the honest status while it is recomputed, and it blocks 成稿.
     await writeFile(join(root, 'claims/claims.yaml'), claims('contested', [

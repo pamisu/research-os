@@ -118,14 +118,14 @@ export function humanizeText(text: string): string {
     .replace(BARE_TOKEN, (token) => artifactLabel(token))
 }
 
-export interface PollutionGroup {
+export interface LaterGroup {
   readonly key: string
   readonly label: string
   readonly count: number
   readonly examples: string[]
 }
 
-function pollutionKey(path: string): { key: string; label: string } {
+function laterKey(path: string): { key: string; label: string } {
   if (/\/__pycache__\/|\.py[co]$/.test(path)) return { key: 'cache', label: 'Python 缓存' }
   if (/^experiments\/[^/]+\/outputs\//.test(path)) return { key: 'outputs', label: '实验输出' }
   if (/^experiments\/[^/]+\/figures\//.test(path)) return { key: 'figures', label: '实验图' }
@@ -139,11 +139,11 @@ function pollutionKey(path: string): { key: string; label: string } {
   return { key: 'other', label: '其他文件' }
 }
 
-/** Group out-of-stage files so the gate can say "实验缓存 2 项" instead of 20 paths. */
-export function pollutionGroups(paths: readonly string[]): PollutionGroup[] {
+/** Group later-stage files so the gate can say "实验缓存 2 项" instead of 20 paths. */
+export function laterGroups(paths: readonly string[]): LaterGroup[] {
   const groups = new Map<string, { label: string; paths: string[] }>()
   for (const path of paths) {
-    const { key, label } = pollutionKey(path)
+    const { key, label } = laterKey(path)
     const current = groups.get(key) ?? { label, paths: [] }
     current.paths.push(path)
     groups.set(key, current)
@@ -413,6 +413,16 @@ export function humanEvent(event: LedgerEvent): HumanEvent {
         detail: asString(data.reason) || `从「${stageLabel(asString(data.from))}」退回`,
         actor,
         tone: 'fail',
+      }
+    case 'plan.amend':
+      return {
+        icon: 'info',
+        title: `方案改到 v${typeof data.to === 'number' ? String(data.to) : asString(data.to)}`,
+        detail: data.from === undefined || data.from === null
+          ? '写入通道第一次给方案记版本'
+          : `从 v${typeof data.from === 'number' ? String(data.from) : asString(data.from)} 改版；阶段没有移动`,
+        actor,
+        tone: 'neutral',
       }
     case 'skill.start': {
       const stage = asString(data.stage) || SKILL_STAGE[event.skill ?? ''] || ''

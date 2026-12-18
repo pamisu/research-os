@@ -11,7 +11,7 @@ import {
   humanEvent,
   humanizeText,
   passCommand,
-  pollutionGroups,
+  laterGroups,
   lessonByLabel,
   relativeTime,
   rulingCheckLabel,
@@ -46,8 +46,8 @@ test('contract paths get human labels and raw paths are humanized', () => {
   assert.match(humanizeText('plan.md 还没有 version'), /方案 还没有 version/)
 })
 
-test('out-of-stage paths are grouped into human buckets', () => {
-  const groups = pollutionGroups([
+test('later-stage paths are grouped into human buckets', () => {
+  const groups = laterGroups([
     'experiments/iris/__pycache__/run.cpython-312.pyc',
     'experiments/iris/outputs/REPORT.md',
     'paper/main.tex',
@@ -89,7 +89,7 @@ test('status bar, relation graph and the three ledger panels render without a br
     stale: [{ path: 'literature/survey.md', basedOn: 2, current: 3 }],
   }))
   assert.match(plan, /方案 v3/)
-  assert.match(plan, /1 项过期/)
+  assert.match(plan, /1 项待重签/)
   assert.match(plan, /基于 v2/)
   assert.match(plan, /调研结论/)
   const noVersion = renderToStaticMarkup(createElement(PlanPanel, {
@@ -169,6 +169,11 @@ test('ledger events are translated into human sentences', () => {
   assert.equal(back.title, '退回「立题」')
   assert.equal(back.detail, '方向不成立')
   assert.equal(back.tone, 'fail')
+  // A plan revision is its own event; it shows the version transition and that
+  // the stage did not move.
+  const amend = humanEvent({ type: 'plan.amend', actor: 'ai', skill: 'ros-prove', data: { from: 1, to: 2 } })
+  assert.equal(amend.title, '方案改到 v2')
+  assert.match(amend.detail, /从 v1 改版/)
   const skill = humanEvent({ ts: '2026-11-06T10:00:00Z', type: 'skill.start', actor: 'ai', skill: 'ros-present', data: { stage: 'present' } })
   assert.equal(skill.title, '开始「成稿」')
   assert.equal(relativeTime('2026-11-06T10:00:00Z', now), '2 小时前')

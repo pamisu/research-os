@@ -4,7 +4,7 @@
 项目文件是唯一真相，会话是唯一写入通道，插件里的工作台是唯一展示通道：文件只在人敲
 `/ros-*` 命令打开的那一轮里，经 `research_write_artifact` 落盘；界面只读，不写任何东西。
 
-当前版本 **0.0.2**，未发布到 registry，仓库公开在 github.com/pamisu/research-os，接口与文件合同都可能改。
+当前版本 **0.0.3**，未发布到 registry，仓库公开在 github.com/pamisu/research-os，接口与文件合同都可能改。
 
 ## 它想解决什么
 
@@ -12,8 +12,9 @@
 这个插件用三样东西挡住它们：
 
 - **合同文件**（`plan.md`、`claims/`、`experiments/`、`evidence/`……）带 schema，写之前要先过门禁；
-- **门禁是合取式**：材料齐、schema 合法、计划不过期、对照卡覆盖、审计没有 error，少一条就不许 `/ros-pass`；
-- **人类只有两个阶段动作**：`/ros-pass` 放行，`/ros-back <理由>` 回退并升计划版本。段内没有审批卡。
+- **门禁是合取式**：材料齐、schema 合法、立题文档与主张已按当前方案重签、对照卡覆盖、审计没有 error，少一条就不许 `/ros-pass`；
+- **人类只有两个阶段动作**：`/ros-pass` 放行，`/ros-back <理由>` 回退阶段。段内没有审批卡。
+- **方案在任何阶段都能改**：写 `plan.md`，内容变了版本由写入通道加一，不用回退；实验与冻结表保留原版本，不清退。
 
 剩下的都是这件的推论：裁决原话进 `rulings/`，死掉的路线只留一条教训（`lessons/`），
 数字进冻结表（`evidence/frozen.yaml`），预注册在结果出现前盖哈希。
@@ -34,7 +35,7 @@ dsh plugin --profile web add "git+https://github.com/pamisu/research-os.git#<com
 插件会出现在已装列表里；工作区里有 `.research-os/registry.yaml` 时，左侧栏出现 Research OS 入口。
 
 profile 记的是 `git+https://…#<commit>`，仓库公开，换一台机器不需要凭据就能装回同一份。
-重装前把版本号加一（`0.0.2`…）。
+重装前把版本号加一（`0.0.3`…）。
 
 `pnpm pack` 出的 tarball 只作备用通道。装它的 profile 记的是本机绝对路径（`file:/…/x.tgz`），
 换机器装不了；而且那个文件不能删，profile 里再跑 `pnpm install` 时还要读它。
@@ -65,13 +66,13 @@ profile 记的是 `git+https://…#<commit>`，仓库公开，换一台机器不
 | `/ros-session` | 会话交接：写 `handoff.md` 或接手上一轮 |
 | `/ros-check` | 人读文字体检：文风、术语、句长，只报告不改 |
 | `/ros-pass` | 人的动作：门禁绿了才放行到下一段 |
-| `/ros-back` | 人的动作：带理由回退，计划版本加一 |
+| `/ros-back` | 人的动作：带理由回退阶段；不改方案版本 |
 | `/ros-rule` | 把人的一句话原样记进裁决账 |
 | `/ros-project` | 项目：`new` / `adopt` / `rename` / `move` / `rebuild` / `remove` |
 | `/ros-next` | 只读推荐：读现状，给一个下一步动作 |
 | `/ros-use` | 切换当前项目 |
 | `/ros-enable` / `/ros-disable` | 工作区级暂停与恢复 |
-| `/ros-doctor` | 只查不改：骨架、旧阶段名与旧账迁移、门禁缺什么、哪些产物过期 |
+| `/ros-doctor` | 只查不改：骨架、旧阶段名与旧账迁移、门禁缺什么、哪些产物待重签、哪些证据基于旧版方案 |
 
 ## 仓库结构
 
@@ -107,7 +108,7 @@ pnpm run align      # 文档与代码对齐；-- --fix 修表格里的数字
 | 想看什么 | 去哪里 |
 |---|---|
 | 一张图看懂分层、三段、武装回合、词表 | [docs/architecture.md](docs/architecture.md) |
-| 框架详解：不变量、门禁、内核逐个文件、审计 118 条 | [docs/framework.md](docs/framework.md) |
+| 框架详解：不变量、门禁、内核逐个文件、审计 117 条 | [docs/framework.md](docs/framework.md) |
 | 装好之后每天按什么顺序点 | [docs/USER-GUIDE.md](docs/USER-GUIDE.md) |
 | 写文档与写正文的规则 | [docs/STYLE.md](docs/STYLE.md) |
 | 为什么写入只能经框架 | [docs/permission-model.md](docs/permission-model.md) |

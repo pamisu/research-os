@@ -76,8 +76,8 @@ I3 维护来源     α = W⊤ ∧ 写 a ⟹ prov(a) ∈ X；删除只经 retire
 I4 阶段权威     s 只在 α = H 下改变
 I5 无静默丢弃   删 a ⟹ Λ 增一条 lesson 引用 a
 I6 门禁严格     gate(σ) = pass ⟺ required(s) ⊆ X
-                              ∧ schema 通过 ∧ ¬stale
-                              ∧ pollution = ∅ ∧ audit = ∅
+                              ∧ schema 通过 ∧ ¬stale（只算立题文档与 claims）
+                              ∧ audit = ∅
 I7 许可时效     π 只在一次回合内有效，回合结束即失效
 ```
 
@@ -100,8 +100,9 @@ D3 命令 → 权限不是显式表
 D4 删除没有统一入口
    retire 要求 lesson，但没有 prov；别处删文件不受约束
 
-D5 pollution 只判存在，不判来源
-   一份 prereg.yaml 是旧材料搬来的还是新编的，门禁分不出来
+D5 提前产物只报不挡
+   后续阶段的文件已经在盘上时，门禁把它们列在 later 里，不判来源也不挡当前段；
+   判断它们是不是现役证据落到 claims 与 based_on_plan 上
 ```
 
 D1 是 rebuild 被塞进 `ros-frame` 的根因：权限是阶段的函数，而 rebuild 要的不是某个阶段的权限。
@@ -165,7 +166,7 @@ a  reviews 路径按阶段分家（reviews/<stage>/review.md），归属随阶�
 b  ros-review 在成稿段之前只读，意见只进回复与 handoff
    代价：立题段的评审不再落盘
 c  reviews/*/review.md 的归属改成 frame（立题段起可落盘），成稿段仍可写
-   代价：评审文件在立题段也算本段产物，pollution 规则放过它
+   代价：评审文件在立题段也算本段产物，提前产物清单会列出它
 ```
 
 ## 10 落地记录（2026-12-09）
@@ -185,6 +186,19 @@ M6  回执并入同一条消息；简报写明维护权限                  src/
 维护回合的边界落在工具层：`research_run` 与 `research_write_figure` 在维护回合直接拒，`research_retire` 照常可用。
 
 `rebuilt_from` 只核「文件存在且在项目内」，不核内容是不是真搬过来的。内容身份判不了，这一条靠评审，不靠内核。
+
+### 2026-12-16 补丁：`research_write_artifact` 收 `source`
+
+同一工作区里两三个项目同方向时，读过的全文要重复搬一遍。原先唯一的入口是 `content`，字节得跟着模型走：
+一篇两百 KB 的全文就是几万 token，还容易被抄坏。现在给了 `source`：路径（绝对、工作区相对、
+项目相对）、arXiv 编号（按工作区库、本项目、其他登记项目的顺序找）或一份 PDF（宿主用 `pdftotext`
+转成文本）。也可以给一个目录或用逗号/换行列出的一列，一次复制多篇：每篇各走一遍路径与阶段检查、各记一条账，
+已存在且内容相同的跳过，内容不同的不覆盖，一次上限 100 篇。单篇上限 4 MB，含 NUL 的按二进制拒收，
+扫描版或没装 poppler 时明说失败。`content` 与 `source` 二选一。
+
+边界没有放宽：落点仍要过 `normalizeArtifactPath` 与阶段权限，仍受 permit 的项目绑定；
+`literature/text/*.txt` 的归属仍是 `frame`，所以任何阶段都能往里复制全文，审计照常逐字回查。
+账本里的 `artifact.write` 多一行 `source`，与 `sha256` 并列，事后能核对这份文件从哪来。
 
 ### 2026-12-09 补丁：全文抽取可写
 

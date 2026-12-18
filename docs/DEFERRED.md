@@ -34,6 +34,10 @@
 - **落点**：如果真要做，做成**只读索引**——扫描各项目的 `literature/*.md`、`claims.yaml`、`verdict.md`
   生成跨项目视图，不引入第二份可写存储。搜索结果由 `research_arxiv` 提供，BibTeX 直接进 `references.bib`。
 
+已落地的一半（2026-12-16）：原文不再需要重复搬。全文可以放在项目根之外的目录（工作区根的 `litlib/`），
+项目里用 `research_write_artifact` 的 `source` 复制进 `literature/text/`，字节不过模型。
+"这篇在哪个项目读过、读到哪一档"的那张只读索引仍然暂缓，落点不变。
+
 ---
 
 **关于"参考实现"**：Mimir 是公开 npm 包（`dsh-mimir`，另有 GitHub 仓库）。以后要翻它的做法，

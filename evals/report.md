@@ -3,14 +3,14 @@
 - cases: 57
 - pass: 57
 - fail: 0
-- generated: 2026-12-15
+- generated: 2026-12-18
 
 | result | case | detail |
 |---|---|---|
 | PASS | skill catalog validates (manifests, caps, bodies, evals) | 8 skills, 7 human-visible |
 | PASS | human-visible entries are capped at 10 | ros-check, ros-next, ros-review, ros-session, ros-frame, ros-prove, ros-present |
 | PASS | each stage owns exactly one skill | frame=ros-frame, prove=ros-prove, present=ros-present |
-| PASS | skill bodies stay within the budget and do not repeat the shared rule block | 33782 bytes across 8 bodies |
+| PASS | skill bodies stay within the budget and do not repeat the shared rule block | 35368 bytes across 8 bodies |
 | PASS | every primary skill declares outputs and forbid lists, and no decisions | outputs + forbid declared; decisions empty |
 | PASS | declared outputs are inside the write allowlist | 23 outputs inside the allowlist |
 | PASS | delegates resolve to existing reference documents, and a reference is not a startable skill | 33 delegate links, 27 reference documents on disk |
@@ -38,7 +38,7 @@
 | PASS | passStage refuses when the last stage already passed | present is the last stage |
 | PASS | backStage refuses an AI actor and an empty reason | actor=ai and empty reason both refused |
 | PASS | backStage refuses to move forward | prove → present through /ros-back refused |
-| PASS | backStage bumps the plan, transcribes the reason as a ruling, and leaves the debris to go stale | prove → frame, plan v2, 6 artifacts stale, nothing archived |
+| PASS | backStage moves the stage only, transcribes the reason as a ruling, and leaves the plan alone | prove → frame, plan v1, nothing stale, evidence waits in later |
 | PASS | comparison citations resolve against the search log | 缺口✓ 方法✓, both cites resolve to literature/search-log.yaml |
 | PASS | an unresolvable comparison citation is an error | arxiv:9999.99999 解析不到 → comparison.cite.unresolved |
 | PASS | a comparison quote shorter than 12 characters is an error | 8 字引文 → comparison.quote.short |
@@ -52,7 +52,7 @@
 | PASS | the write channel accepts a contract file and records it in the ledger | comparisons/cmp-0009.yaml written + ledger artifact.write |
 | PASS | schema-invalid contract writes are refused | invalid claims/verdict rejected; the fixture plan validates |
 | PASS | stage capability refuses a later stage artifact | later-stage writes refused; earlier artifacts stay rewritable; decisions/ gone |
-| PASS | out-of-stage artifacts block the frame gate as pollution | stray paper/main.tex flagged, gate closed |
+| PASS | later-stage artifacts are listed, not blocking, and not deleted | paper/main.tex listed in later, gate stays open |
 | PASS | the kernel context carries plan version, ledgers, write scope and stop rule | plan=v1, ledgers, scope, stop, next=advance all present |
 | PASS | a supported claim with an unresolved experiment evidence blocks the gate | claim.evidence.unresolved for experiments/e9/verdict.md |
 | PASS | a cited key missing from references.bib is an error until the entry exists | citation.undefined cleared by the bib entry |

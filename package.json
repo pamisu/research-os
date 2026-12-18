@@ -1,6 +1,6 @@
 {
   "name": "research-os",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "private": true,
   "description": "A DeepSeek Harness plugin for a fixed research workflow: three stages, a file contract, and a read-only workbench.",
   "license": "MIT",

@@ -128,10 +128,23 @@ export interface StageGate {
   /** Artifact existence and schema only. */
   readonly artifactPass: boolean
   readonly missing: string[]
-  /** Files whose `based_on_plan` lags the plan. */
+  /** Plan-derived documents (survey / novelty / claims / comparisons) that must be re-declared. */
   readonly stale: StaleReport[]
-  /** Legacy seven-stage projects: artifacts of a stage the project has not reached. */
-  readonly pollution: string[]
+  /**
+   * Artifacts owned by a later stage that are already on disk.
+   *
+   * These are not stray files: a project that went back a stage keeps what it
+   * already produced. They wait for their own stage and never block this one.
+   */
+  readonly later: string[]
+  /**
+   * Evidence and other artifacts whose `based_on_plan` names an older plan.
+   *
+   * Provenance, not a deadline: the experiments were run under that version and
+   * stay valid as evidence of what they measured. Only claims and the framing
+   * documents are re-declared against the current plan.
+   */
+  readonly behind: StaleReport[]
   readonly audit: AuditReport
   readonly required: string[]
   readonly schemas: SchemaReport[]
@@ -204,6 +217,27 @@ const STALE_EXEMPT: readonly RegExp[] = [
   /^handoff\.md$/,
 ]
 
+/**
+ * The documents that argue from the plan, and therefore have to be re-declared
+ * when it changes.
+ *
+ * Evidence is not on this list. A prereg records what was promised under v13
+ * and its results record what happened; a later plan does not make that run
+ * false, it only makes the claim that cites it need a fresh look. So the
+ * version deadline ends at the claim ledger, which is the only place where a
+ * plan version is asserted on behalf of a result.
+ */
+const PLAN_DERIVED: readonly RegExp[] = [
+  /^literature\/survey\.md$/,
+  /^literature\/novelty\.md$/,
+  /^claims\/claims\.yaml$/,
+  /^comparisons\/[^/]+\.yaml$/,
+]
+
+export function isPlanDerived(path: string): boolean {
+  return PLAN_DERIVED.some((re) => re.test(path))
+}
+
 async function exists(path: string): Promise<boolean> {
   try {
     return (await stat(path)).isFile()
@@ -237,11 +271,12 @@ async function listFiles(root: string, dir: string, depth = 0): Promise<string[]
 /**
  * Artifacts that belong to a later stage than the project currently has.
  *
- * This is not the old `scanPollution`. A deliberate rollback leaves the previous
- * route's files in place on purpose, and asking the human to delete them (or to
- * waive them) was the wrong response: it threw away negative results and forced
- * a filing decision into a research decision. Files are now filtered by `stale`,
- * and this list only reports files a stage could not have produced at all.
+ * This used to be `pollution`, and it blocked the gate until the human deleted
+ * or retired every such file. That turned a stage boundary into a reason to
+ * throw away evidence: a project that went back from prove to frame had to
+ * clear its experiments before it could go forward again. Now the list is
+ * informational. A later-stage file waits for its own stage; the current gate
+ * judges its own deliverables and nothing else.
  */
 export async function scanOutOfStage(root: string, stage: Stage): Promise<string[]> {
   const current = stageOrder(stage)
@@ -385,6 +420,7 @@ export async function checkStage(root: string, stage: Stage, options?: GateOptio
   const required: string[] = []
   const warnings: string[] = []
   const stale: StaleReport[] = []
+  const behind: StaleReport[] = []
 
   const expand = (pattern: string): Promise<string[]> => {
     const cache = options?.expandCache
@@ -424,20 +460,27 @@ export async function checkStage(root: string, stage: Stage, options?: GateOptio
       } else if (!(await readNonEmpty(root, relative, spec.minBytes ?? 16))) {
         schemas.push({ path: relative, ok: false, errors: ['合同文件为空或过短'] })
       }
-      // `plan.md` is the version holder; everything else must declare the
-      // version it was derived from. Files that cannot carry a version at all
-      // (a bib, a binary figure) are exempt rather than permanently stale.
-      if (stage !== 'present' && relative !== 'plan.md' && plan.version !== null && !STALE_EXEMPT.some((re) => re.test(relative))) {
+      // `plan.md` is the version holder. The framing documents must name the
+      // plan they were derived from; evidence and the manuscript name the plan
+      // they were made under, which is provenance and not a deadline. Files
+      // that cannot carry a version at all (a bib, a binary figure) are exempt.
+      if (relative !== 'plan.md' && plan.version !== null && !STALE_EXEMPT.some((re) => re.test(relative))) {
         const based = await basedOnPlan(root, relative)
-        if (based === null || based < plan.version) {
-          stale.push({ path: relative, basedOn: based, current: plan.version })
+        if (isPlanDerived(relative)) {
+          if (based === null || based < plan.version) {
+            stale.push({ path: relative, basedOn: based, current: plan.version })
+          }
+        } else if (based !== null && based < plan.version) {
+          behind.push({ path: relative, basedOn: based, current: plan.version })
         }
       }
     }
   }
 
-  // Experiment slots: every prereg must declare the current plan version, and
-  // later stages need matching results/verdict.
+  // Experiment slots: a prereg written under the current plan owes its results
+  // and verdict. A prereg from an older version is evidence of what that plan
+  // promised; a later plan does not make the experiment incomplete, so it does
+  // not block this gate. The claim ledger is where old evidence is re-declared.
   const experiments = await listExperiments(root)
   const slotsNeeded = EXPERIMENT_SLOTS[stage]
   if (slotsNeeded > 0) {
@@ -448,7 +491,9 @@ export async function checkStage(root: string, stage: Stage, options?: GateOptio
       if (prereg !== undefined && !prereg.ok) {
         schemas.push({ path: `experiments/${id}/prereg.yaml`, ok: false, errors: prereg.errors })
       }
-      if (stage !== 'frame') {
+      const preregBased = await basedOnPlan(root, `experiments/${id}/prereg.yaml`)
+      const owesEvidence = preregBased === null || plan.version === null || preregBased >= plan.version
+      if (stage !== 'frame' && owesEvidence) {
         for (const [relative, schema] of [
           [`experiments/${id}/results.json`, 'results/v1'],
           [`experiments/${id}/verdict.md`, 'verdict/v1'],
@@ -504,10 +549,20 @@ export async function checkStage(root: string, stage: Stage, options?: GateOptio
     }
   }
 
-  // Out-of-stage artifacts: files a later stage owns. Only the current stage is
-  // policed; a preview of another stage must not call its own artifacts stray.
+  // Later-stage artifacts already on disk: informational, never a barrier. Only
+  // the current stage is scanned, so a preview of another stage does not call
+  // its own files stray.
   const currentStage = options?.currentStage ?? await readStage(root)
-  const pollution = stage === currentStage ? await scanOutOfStage(root, stage) : []
+  const later = stage === currentStage ? await scanOutOfStage(root, stage) : []
+  if (stage === currentStage && plan.version !== null) {
+    for (const relative of later) {
+      const based = await basedOnPlan(root, relative)
+      if (based !== null && based < plan.version) {
+        behind.push({ path: relative, basedOn: based, current: plan.version })
+      }
+    }
+  }
+  const behindReport = stage === currentStage ? behind : []
 
   if (structure.missing.length > 0) warnings.push(`固定结构缺少：${structure.missing.join('、')}`)
   if (lifecycle !== 'active') warnings.push('接管未完成：完成 other 完整性检查并转为 active')
@@ -530,12 +585,11 @@ export async function checkStage(root: string, stage: Stage, options?: GateOptio
   const allSchemasOk = schemas.every((item) => item.ok)
   const artifactOk = missing.length === 0
   const comparisonsOk = coverage.every((slot) => slot.covered)
-  // The contract only requires freshness up to the evidence: framing artifacts
-  // must match the plan they were derived from, and the runs must match the plan
-  // they were pre-registered against. The manuscript is judged by its review and
-  // its comparison coverage instead, so a missing LaTeX version cannot deadlock
-  // the delivering stage.
-  const staleBlocking = stage === currentStage && stage !== 'present' ? stale : []
+  // Freshness ends at the claim ledger. Framing documents and claims must name
+  // the current plan at every stage; the manuscript is judged by its review and
+  // comparison coverage, and evidence is never stale for naming the version it
+  // was produced under.
+  const staleBlocking = stage === currentStage ? stale : []
 
   // ── 尝试预算：同一段反复回退，问题多半不在这一段的产物上 ──────────────────
   // A stage that has been abandoned three times is not missing a file. The gate
@@ -560,7 +614,6 @@ export async function checkStage(root: string, stage: Stage, options?: GateOptio
     skill: STAGE_SKILL[stage],
     pass: artifactOk
       && allSchemasOk
-      && pollution.length === 0
       && audit.errors.length === 0
       && structure.fixed
       && lifecycle === 'active'
@@ -571,7 +624,8 @@ export async function checkStage(root: string, stage: Stage, options?: GateOptio
     artifactPass: artifactOk,
     missing,
     stale,
-    pollution,
+    later,
+    behind: behindReport,
     audit,
     required,
     schemas,
@@ -612,9 +666,8 @@ function describeGate(gate: StageGate): string {
   const failedSchemas = gate.schemas.filter((item) => !item.ok).map((item) => `${item.path}: ${item.errors.join('; ')}`)
   if (failedSchemas.length > 0) parts.push(`schema 不通过 ${failedSchemas.join(' / ')}`)
   if (gate.stale.length > 0) {
-    parts.push(`过期产物 ${gate.stale.map((item) => `${item.path}（基于 v${String(item.basedOn ?? '?')}，方案已到 v${String(item.current)}）`).join('、')}`)
+    parts.push(`待按当前方案重签 ${gate.stale.map((item) => `${item.path}（基于 v${String(item.basedOn ?? '?')}，方案已到 v${String(item.current)}）`).join('、')}`)
   }
-  if (gate.pollution.length > 0) parts.push(`越阶段产物 ${gate.pollution.join('、')}`)
   if (!gate.structure.fixed) parts.push(`固定结构缺少 ${gate.structure.missing.join('、')}`)
   if (gate.lifecycle !== 'active') parts.push('接管尚未完成')
   if (gate.audit.errors.length > 0) parts.push(`核对错误 ${gate.audit.errors.map((item) => item.code).join('、')}`)
@@ -672,7 +725,6 @@ export interface BackInput {
 }
 
 export interface BackResult extends StageAdvance {
-  readonly planVersion: number | null
   /** The ruling the rollback reason was transcribed into. */
   readonly ruling?: { readonly id: string }
 }
@@ -680,20 +732,16 @@ export interface BackResult extends StageAdvance {
 /**
  * Roll a stage back after it passed.
  *
- * This is the only backward action. It does three things and nothing else: the
- * plan version goes up, so every artifact that claims an older version is stale
- * by construction; the human's reason is transcribed verbatim into the ruling
- * ledger, because a reason that only lives in a chat log is lost; and the stage
- * moves. It does not archive the abandoned route, tag its files, or keep them
- * "for the record". Debris that stays readable is read as current by the next
- * session, and a project that keeps every route it ever tried stops having a
- * plan at all.
+ * This is the only backward action, and it moves the stage only. The plan is a
+ * separate document with its own version: a revision bumps it at the moment of
+ * writing (the write channel owns the number), so going back a stage is not a
+ * plan change and does not invalidate anything by itself. The human's reason is
+ * still transcribed verbatim into the ruling ledger, because a reason that only
+ * lives in a chat log is lost.
  *
- * What survives a rollback is a lesson: the model writes one entry (route, why,
- * cite, revive_if, salvaged) and then calls `research_retire`, which deletes the
- * route's files. Until that happens the stale files block the next gate, so the
- * choice is "rewrite it against the new plan" or "distil it and delete it".
- * There is no third option where it quietly stays.
+ * A rollback leaves the route's files where they are. Whether a route is dead is
+ * decided when the plan is revised or when someone calls `research_retire`, not
+ * by the act of moving backwards.
  */
 export async function backStage(root: string, input: BackInput): Promise<BackResult> {
   if (input.actor !== 'human') throw new StageError('回退只能由人类按 /ros-back', 403)
@@ -704,23 +752,18 @@ export async function backStage(root: string, input: BackInput): Promise<BackRes
   const to = input.to ?? previousStage(from) ?? 'frame'
   if (stageIndex(to) >= stageIndex(from)) throw new StageError('回退只能往回走', 400)
 
-  const plan = await readPlanState(root)
-  const bumped = plan.version === null ? null : plan.version + 1
   const reason = input.reason.trim()
 
   // 1. The human's words, verbatim. A rollback reason is a ruling: it constrains
   //    every later version of the plan, so it belongs with the other rulings.
   const ruling = await appendRuling(root, input.project, {
     quote: reason,
-    rule: `放弃「${STAGE_LABELS[from]}」这一段走的路线；下一版方案不得再把它当作可行路线，除非教训账里的 revive_if 成立`,
+    rule: `按人的要求回到「${STAGE_LABELS[from]}」重做；后续方案要按这条理由处理，除非教训账里的 revive_if 成立`,
     checkKind: 'manual',
     checkRef: 'lesson',
     scope: 'route',
     source: 'back',
   })
-  // 2. Bump the plan version: every derived artifact is stale by construction.
-  if (bumped !== null) await bumpPlanVersion(root, bumped)
-
   const today = new Date().toISOString().slice(0, 10)
   const next = { ...raw, stage: to, updated: today }
   await writeProjectYaml(root, next)
@@ -731,18 +774,17 @@ export async function backStage(root: string, input: BackInput): Promise<BackRes
     project: input.project,
     used: ['project.yaml'],
     generated: ['project.yaml', 'rulings/rulings.yaml'],
-    data: { from, to, reason, planVersion: bumped, ruling: ruling.id },
+    data: { from, to, reason, ruling: ruling.id },
   })
 
-  const staleNote = bumped === null
-    ? 'plan.md 还没有 version：先补 version，下游才谈得上过期'
-    : `方案升到 v${String(bumped)}：旧路线产出的文件现在都过期了。要么按新方案重写，要么用 research_retire 清退（先写教训：route / why / cite / revive_if / salvaged）`
   return {
     from,
     to,
     direction: 'back',
-    warnings: [staleNote, `你的原话逐字记进裁决账 ${ruling.id}`],
-    planVersion: bumped,
+    warnings: [
+      '方案版本没有变：回退只移动阶段。要改方案就在新阶段的命令里直接写 plan.md，版本由写入通道加一',
+      `你的原话逐字记进裁决账 ${ruling.id}`,
+    ],
     ruling,
   }
 }
@@ -757,22 +799,6 @@ async function writeProjectYaml(root: string, record: Record<string, unknown>): 
   } catch {
     await writeFile(file, payload, 'utf8')
   }
-}
-
-/** Increment `version` in `plan.md`'s frontmatter, leaving the body alone. */
-async function bumpPlanVersion(root: string, next: number): Promise<void> {
-  const file = resolve(root, 'plan.md')
-  let text: string
-  try {
-    text = await readFile(file, 'utf8')
-  } catch {
-    return
-  }
-  const front = splitFrontmatter(text)
-  if (!front.present) return
-  const data = { ...front.data, version: next, as_of: new Date().toISOString().slice(0, 10) }
-  const payload = `---\n${dump(data, { lineWidth: 120 }).trimEnd()}\n---\n${front.body.replace(/^\n+/, '')}`
-  await writeFile(file, payload, 'utf8')
 }
 
 export interface StageIntegrity {
@@ -856,21 +882,11 @@ export function nextAction(stage: Stage, gate: StageGate): NextAction {
   if (gate.stale.length > 0) {
     return {
       kind: 'artifact',
-      label: '重做过期产物',
-      detail: `这些文件基于旧版方案：${gate.stale.map((item) => `${item.path}（v${String(item.basedOn ?? '?')}）`).join('、')}；方案现在是 v${String(gate.plan.version ?? '?')}。两条路：按新方案重写并更新 based_on_plan，或用 research_retire 清退（先把还有用的碎片写进 other/ 的普通文档，再补一条教训）。`,
+      label: '按当前方案重签',
+      detail: `这些文件基于旧版方案：${gate.stale.map((item) => `${item.path}（v${String(item.basedOn ?? '?')}）`).join('、')}；方案现在是 v${String(gate.plan.version ?? '?')}。内容没变就只改 based_on_plan；证据（experiments、evidence）保留原版本，不用重跑或清退。`,
       stage,
       skill,
       missing: gate.stale.map((item) => item.path),
-    }
-  }
-  if (gate.pollution.length > 0) {
-    return {
-      kind: 'artifact',
-      label: '有越阶段产物',
-      detail: `这些文件属于后面的阶段：${gate.pollution.join('、')}；先让它们留在原地，推进到那个阶段再处理。`,
-      stage,
-      skill,
-      missing: gate.pollution,
     }
   }
   if (gate.audit.errors.length > 0) {

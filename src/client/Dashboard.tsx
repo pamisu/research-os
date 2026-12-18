@@ -116,7 +116,7 @@ export function PageHead({ state, currentStage, currentReport, claims }: {
       </div>
       <div className="ros-page-head-meta">
         <span className="ros-page-head-stat">{stageLabel(currentStage)} · 手续齐全 {passCount}/{state.stages.length}</span>
-        <span className="ros-page-head-stat">{version}{state.plan.stale ? ' · 有过期项' : ''}</span>
+        <span className="ros-page-head-stat">{version}{state.plan.stale ? ' · 有待重签项' : ''}</span>
         <span className="ros-page-head-stat">{claims.length} 条主张</span>
         {pass ? null : <span className="ros-page-head-stat is-pending">下一步见右上命令</span>}
       </div>
@@ -160,11 +160,12 @@ export function ViewTabs({ tabs, active, onChange }: { tabs: readonly TabItem[];
 }
 
 /**
- * 方案版本与过期项。
+ * 方案版本与待重签项。
  *
  * 单方案是这一版的硬约束：`plan.md` 带版本号，其它合同文件写 `based_on_plan`。
- * 过期项放在版本旁边而不是藏进核对页，因为"方案改了、产物没重做"是最容易被
- * 忘掉的失败；它不是错误，是需要一次重写或一句"仍然适用"。
+ * 待重签项放在版本旁边而不是藏进核对页，因为"方案改了、主张还是旧版"是最
+ * 容易被忘掉的事；它不是错误，是主张要说一句"仍然适用"。证据的旧版本只作
+ * 溯源，不在这里算过期。
  */
 export function PlanPanel({ plan, stale }: { plan: PlanSummary; stale: readonly StaleReport[] }) {
   const version = plan.version === null ? '没有版本号' : `v${String(plan.version)}`
@@ -174,7 +175,7 @@ export function PlanPanel({ plan, stale }: { plan: PlanSummary; stale: readonly 
         <span className="ros-plan-version">方案 {version}</span>
         {plan.asOf === null ? null : <span className="ros-plan-date">更新于 {plan.asOf}</span>}
         <span className={`ros-mini-badge ${plan.stale ? 'is-fail' : 'is-pass'}`}>
-          {plan.stale ? `${String(stale.length)} 项过期` : '没有过期项'}
+          {plan.stale ? `${String(stale.length)} 项待重签` : '没有待重签项'}
         </span>
       </div>
       {plan.version === null ? (
@@ -184,7 +185,7 @@ export function PlanPanel({ plan, stale }: { plan: PlanSummary; stale: readonly 
         </div>
       ) : null}
       {stale.length === 0 ? (
-        <div className="ros-empty-line"><Icon name="check" size={13} />所有产物都基于当前版本。</div>
+        <div className="ros-empty-line"><Icon name="check" size={13} />立题文档与主张都基于当前版本。</div>
       ) : (
         <ul className="ros-stale-list">
           {stale.map((item) => (
@@ -195,7 +196,7 @@ export function PlanPanel({ plan, stale }: { plan: PlanSummary; stale: readonly 
           ))}
         </ul>
       )}
-      <p className="ros-hint">过期不等于错。按新方案重写并更新 based_on_plan，或用 research_retire 清退。</p>
+      <p className="ros-hint">内容没变就只改 based_on_plan；实验与冻结表保留产生它们时的版本，不用重跑或清退。</p>
     </div>
   )
 }

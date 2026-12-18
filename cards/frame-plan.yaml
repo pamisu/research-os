@@ -22,7 +22,8 @@ note: >-
   frontmatter 由 schema 卡着，正文只写展开与出处。这里只有当前这一条路线：
   没有历史节、没有备选清单、没有归档。人说的原话进 rulings/；走不通的路线先写成
   一条教训（lessons/），还有用的碎片挪进 other/ 的普通文档，然后连产物一起删掉。
-  不写决策卡。改一版 version 加一，下游按 based_on_plan 自动过期。
+  不写决策卡。内容改了由写入通道把 version 加一，阶段不动；立题文档与 claims 按新
+  版本重签，实验与冻结表保留产生它们时的版本，只作溯源。
 
 sections:
   - id: gaps

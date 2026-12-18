@@ -19,7 +19,7 @@ import { resolve } from 'node:path'
 import { load } from 'js-yaml'
 import type { Stage } from './stage.js'
 import { basedOnPlan, normalizeStage } from './stage.js'
-import { stageOrder } from './capability.js'
+import { ownerStage, stageOrder } from './capability.js'
 import type { ComparisonSet, LessonLedger, PlanState, RulingLedger } from './records.js'
 import { LESSONS_PATH, LEGACY_REJECTIONS_PATH } from './records.js'
 import { canonicalYamlHash, isInside, sha256Text } from './hash.js'
@@ -418,6 +418,14 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
     const mapped = normalizeStage(min)
     return mapped !== undefined && stageOrder(input.stage) >= stageOrder(mapped)
   }
+  // A later stage's artifact may already be on disk (a project that went back a
+  // stage, or one being rebuilt). It is not this stage's work: judging it here
+  // is how a paper draft made the frame gate unpassable. Its rules run when the
+  // project is in the stage that owns it.
+  const ownedLater = (relative: string): boolean => {
+    const owner = ownerStage(relative)
+    return owner !== undefined && stageOrder(owner) > stageOrder(input.stage)
+  }
   const literature = await collectLiterature(root)
   // The listed severity and the list the issue lands in have to agree: `pass`
   // only looks at `errors`, so an "error"-labelled warning would be inert.
@@ -472,6 +480,7 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
       // over it produced "no level-1 sections" for every comparison card, which
       // made the frame gate impossible to pass.
       if (!/\.(md|tex)$/.test(file)) continue
+      if (ownedLater(file)) continue
       const text = await readText(root, file)
       if (text === null) continue
       checked.push(`card:${file}`)
@@ -691,14 +700,11 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
   }
 
   // ── 被放弃的路线：只留教训，不留产物 ─────────────────────────────────────
-  // A rollback leaves debris: a plan version nobody believes any more, runs
-  // made against it, a paper section arguing for it. Labelling that debris and
-  // keeping it is how a project stops being readable -- the earlier design did
-  // exactly that, and the plan turned into a filing cabinet. The rule now is:
-  // every retired route is one entry in the lesson ledger, its files are gone,
-  // and whatever was worth keeping moved into an ordinary note. These checks
-  // run after the deletion, so an unexplained deletion shows up as a lesson
-  // that cannot say why.
+  // A retired route is one entry in the lesson ledger: what was tried, why it
+  // died, what condition would revive it, and the files are gone. Retirement is
+  // an explicit act (`research_retire`), not a consequence of going back a
+  // stage; a rollback moves the stage and leaves the files alone, so these
+  // checks no longer count stage.back events.
   const events = await readEvents(root, 4000)
   // ── 会话交接：上一轮的记忆不能烂在上一轮 ──────────────────────────────────
   // 交接是每段门禁的必交产物；审计能说的是盘上那份还对不对得上项目。
@@ -741,7 +747,6 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
       '用 /ros-session 记一份交接：三节，一页以内',
     ))
   }
-  const backEvents = events.events.filter((event) => event.type === 'stage.back')
   if (input.lessons.legacy) {
     checked.push('lesson.legacy')
     warnings.push(makeIssue(
@@ -764,37 +769,6 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
       '修成合法 YAML；一条教训读不出来，这条路线下次就会被重新讨论一遍',
     ))
   }
-  if (backEvents.length > 0 && !input.lessons.legacy) {
-    checked.push('lesson.coverage')
-    // Two strengths on purpose. The hard failure is "a route was abandoned and
-    // nothing was written down"; that cannot be repaired by a later edit. The
-    // soft one is a missing version number on an existing lesson: real
-    // bookkeeping debt, usually created by a migration, and fixable.
-    if (input.lessons.lessons.length < backEvents.length) {
-      errors.push(makeIssue(
-        'lesson.missing',
-        'error',
-        `回退过 ${String(backEvents.length)} 次，教训账只有 ${String(input.lessons.lessons.length)} 条：有路线被放弃了，没人写它为什么死`,
-        [LESSONS_PATH, 'ledger/events.jsonl'],
-        'lesson.coverage',
-        '给每次回退写一条教训：什么路线、为什么死、凭什么复活、还有用的部分去了哪个文档；再用 research_retire 把旧产物删掉',
-      ))
-    }
-    const retired = new Set(input.lessons.lessons
-      .map((lesson) => lesson.retiredPlan)
-      .filter((version): version is number => version !== null))
-    if (retired.size < backEvents.length) {
-      warnings.push(makeIssue(
-        'lesson.coverage.partial',
-        'warning',
-        `有 ${String(backEvents.length - retired.size)} 次回退没有落到具体方案版本：教训的 retired_plan 缺号，事后对不上是哪一版被淘汰`,
-        [LESSONS_PATH],
-        'lesson.coverage',
-        '清退时由 research_retire 自动填 retired_plan；旧账迁移过来的条目要人工补上（从 ledger/events.jsonl 的 stage.back 里找 planVersion）',
-      ))
-    }
-  }
-
   // ── scheduling: a duration is evidence only when a run produced it ───────
   // "Survey needs three days", "21 days left, so drop ACE" - the model estimates
   // human pacing for work it does itself. A duration is allowed only as an
@@ -981,13 +955,13 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
           }
         }
         if (staleSupport.length > 0 && status === 'supported') {
-          errors.push(makeIssue(
+          warnings.push(makeIssue(
             'claim.support.stale',
-            'error',
-            `claim ${id} 仍标 supported，但它的支撑基于旧版方案：${staleSupport.join('、')}；先改成 contested，重做完再审这条主张`,
+            'warning',
+            `claim ${id} 的支撑基于旧版方案：${staleSupport.join('、')}；证据保留它产生时的版本是正常的，主张本身要按当前方案重新声明；引用时写明数字来自哪一版实验`,
             ['claims/claims.yaml', ...staleSupport.map((item) => item.split('（')[0] ?? item)],
             `claim:${id}`,
-            '把 status 改成 contested（重做中）或 invalidated（不再算数）；只影响这一条，别的 supported claim 不受牵连',
+            '把 claims.yaml 的 based_on_plan 更新到当前版本（内容没变就只改这一行），或者把 status 改成 contested（重做中）；实验与冻结表不用因为版本变了就重跑或清退',
           ))
         }
         if (status === 'contested' && input.stage === 'present') {
@@ -1849,6 +1823,7 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
     floors.push([`reviews/${round}/comments.md`, 200])
   }
   for (const [relative, floor] of floors) {
+    if (ownedLater(relative)) continue
     const text = await readText(root, relative)
     if (text === null) continue
     const body = splitFrontmatter(text).body.trim()
@@ -1978,7 +1953,7 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
           `对照卡 ${card.id} 基于方案 v${String(card.basedOnPlan)}，当前已是 v${String(input.plan.version)}：还没有按新方案重做`,
           [relative, 'plan.md'],
           requirement,
-          '按当前方案重做并更新 based_on_plan；这张卡如果站不住，用 research_retire 清退，为什么站不住进教训账',
+          '按当前方案核对并更新 based_on_plan；只有确定这条对照不再成立时才清退，理由进教训账',
         ))
       }
       for (const [label, cite, quote] of [
@@ -2087,13 +2062,38 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
       '项目已经在写方案（有 claims 或 survey），但 plan.md 没有 version：谁基于哪一版无从判断',
       ['plan.md'],
       'plan.version',
-      '在 plan.md frontmatter 写 version: N（≥1）；每次改版 +1，下游靠它判断失效',
+      '在 plan.md frontmatter 写 version: N（≥1）；之后内容改版时写入通道会自动加一，claims 与立题文档按它决定要不要重签',
     ))
+  }
+  if (input.plan.version !== null) {
+    // The write channel only moves the version forward and records each move.
+    // A lower number than the last `plan.amend` means the file was changed
+    // outside the channel: the one thing that would let an old plan quietly
+    // become "current" again.
+    const lastAmend = [...events.events].reverse().find((event) => {
+      if (event.type !== 'plan.amend') return false
+      const data = event.data
+      return data !== null && typeof data === 'object' && typeof (data as Record<string, unknown>).to === 'number'
+    })
+    const lastTo = lastAmend === undefined
+      ? null
+      : (lastAmend.data as Record<string, unknown>).to
+    if (typeof lastTo === 'number' && input.plan.version < lastTo) {
+      checked.push('plan.version')
+      report(makeIssue(
+        'plan.version.regressed',
+        'error',
+        `plan.md 的 version 是 v${String(input.plan.version)}，账本里最后一次方案改版是 v${String(lastTo)}：方案版本被改小了`,
+        ['plan.md', 'ledger/events.jsonl'],
+        'plan.version',
+        '把 version 改回不低于账本的值；要改方案内容就经写通道写，版本由它往上加',
+      ))
+    }
   }
 
   // ── 冻结表：每个可引用的数字都能追回一次运行 ─────────────────────────────
-  // 有结果没冻结表，等于没人认领这个数；冻结表落后于当前方案版本，等于这个数
-  // 来自旧路线——它还能被引用，但已经错了。
+  // 有结果没冻结表，等于没人认领这个数；冻结表记录的版本说明数字是在哪一版
+  // 方案下测的，它仍然可以被引用，只是引用时要写清出处。
   const frozenPath = 'evidence/frozen.yaml'
   const frozenRaw = await readYaml(root, frozenPath)
   if (frozenRaw === null) {
@@ -2131,7 +2131,7 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
           `冻结表基于方案 v${String(oldest)}，当前已是 v${String(input.plan.version)}：表里的数字来自旧方案`,
           [frozenPath, 'plan.md'],
           'frozen',
-          '按当前方案重跑并重新冻结；旧数字保留，但引用前要写清它基于哪一版',
+          '旧数字保留，引用前写清它基于哪一版；数字仍成立就不用因为版本变了重跑或清退',
         ))
       }
     }

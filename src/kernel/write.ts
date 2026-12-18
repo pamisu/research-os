@@ -12,7 +12,7 @@ import { lstat, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promi
 import { dirname, isAbsolute, resolve } from 'node:path'
 import { load } from 'js-yaml'
 import type { ArtifactSchema } from './schemas.js'
-import { schemaForPath, validateText } from './schemas.js'
+import { schemaForPath, splitFrontmatter, validateText } from './schemas.js'
 import { safeAppend } from './ledger.js'
 import { STYLE_RULESET, checkStyle, isProsePath, lengthBaseline } from './style.js'
 import type { LengthBaseline } from './style.js'
@@ -240,14 +240,108 @@ export interface WriteArtifactInput {
   readonly actor?: 'ai' | 'human'
   /** Maintenance turns: the existing file this content was carried over from. */
   readonly rebuiltFrom?: string
+  /** File the content was copied out of, when the caller used `source`. */
+  readonly source?: string
 }
 
 export interface WriteArtifactResult {
   readonly path: string
   readonly bytes: number
+  readonly sha256: string
   readonly schema?: ArtifactSchema
   readonly warnings: string[]
   readonly ledgerError?: string
+  /** Present when the written path was `plan.md`: how the kernel handled its version. */
+  readonly plan?: PlanWriteReport
+}
+
+/**
+ * What the write channel did to `plan.md`'s version.
+ *
+ * The plan is the single living document, so its version is the kernel's
+ * bookkeeping, not something the model does arithmetic for. `changed` is
+ * whether the substance (everything except `version` and `as_of`) differs from
+ * the file on disk; `bumped` is whether the version number moved.
+ */
+export interface PlanWriteReport {
+  readonly from: number | null
+  readonly to: number
+  readonly bumped: boolean
+  readonly changed: boolean
+}
+
+const PLAN_PATH = 'plan.md'
+
+/** Version and date as they sit in the file today; either may be absent. */
+function planStampOf(text: string): { version: number | null; asOf: string | null } {
+  const front = splitFrontmatter(text)
+  if (!front.present) return { version: null, asOf: null }
+  const rawVersion = front.data.version
+  const version = typeof rawVersion === 'number' && Number.isInteger(rawVersion) && rawVersion >= 1 ? rawVersion : null
+  const rawAsOf = front.data.as_of
+  const asOf = typeof rawAsOf === 'string'
+    ? rawAsOf
+    : rawAsOf instanceof Date && Number.isFinite(rawAsOf.getTime())
+      ? rawAsOf.toISOString().slice(0, 10)
+      : null
+  return { version, asOf }
+}
+
+/**
+ * The plan minus the two fields the kernel owns.
+ *
+ * Comparing whole files would make the version line itself a change: saving
+ * the same plan again would bump the version, invalidate every claim and mean
+ * nothing. Removing `version` and `as_of` from the frontmatter makes "nothing
+ * changed" mean nothing changed.
+ */
+function planSubstance(text: string): string {
+  const lines = text.split(/\r?\n/)
+  if (lines[0]?.trim() === '---') {
+    const close = lines.findIndex((line, index) => index > 0 && line.trim() === '---')
+    if (close > 0) {
+      return lines
+        .filter((line, index) => index === 0 || index >= close || !/^(version|as_of)\s*:/.test(line))
+        .join('\n')
+        .trim()
+    }
+  }
+  return text.trim()
+}
+
+/**
+ * Put `version` and `as_of` into the frontmatter without re-serialising it.
+ *
+ * The plan's frontmatter is a large hand-written YAML block with folded
+ * strings. `dump` would reflow all of it, so a plan revision would show up as a
+ * whole-file diff; replacing two lines keeps the human's formatting intact.
+ */
+function stampPlan(text: string, version: number, asOf: string): string {
+  const lines = text.split(/\r?\n/)
+  if (lines[0]?.trim() !== '---') {
+    throw new ArtifactError('plan.md 需要 frontmatter（至少 version）；版本由写入通道管理，不用自己写', 400)
+  }
+  let close = -1
+  for (let index = 1; index < lines.length; index += 1) {
+    if (lines[index]!.trim() === '---') {
+      close = index
+      break
+    }
+  }
+  if (close < 0) throw new ArtifactError('plan.md 的 frontmatter 没有闭合的 ---', 400)
+  const put = (key: string, line: string): void => {
+    for (let index = 1; index < close; index += 1) {
+      if (new RegExp(`^${key}\\s*:`).test(lines[index]!)) {
+        lines[index] = line
+        return
+      }
+    }
+    lines.splice(close, 0, line)
+    close += 1
+  }
+  put('version', `version: ${String(version)}`)
+  put('as_of', `as_of: '${asOf}'`)
+  return lines.join('\n')
 }
 
 /**
@@ -289,6 +383,45 @@ export async function writeArtifact(root: string, input: WriteArtifactInput): Pr
   }
 
   const schema = input.schema ?? schemaForPath(relative)
+  // The plan's version belongs to the kernel. A plan revision is a normal write
+  // at any stage: the channel compares the substance with the file on disk,
+  // derives the next version, and records the amendment; the stage never moves.
+  let content = input.content
+  let plan: PlanWriteReport | undefined
+  let planAmended = false
+  if (relative === PLAN_PATH) {
+    if (!splitFrontmatter(content).present) {
+      throw new ArtifactError('plan.md 需要 frontmatter；version 与 as_of 由写入通道管理，不用自己写', 400)
+    }
+    const previousText = await readFile(resolve(root, relative), 'utf8').catch(() => null)
+    const previous = previousText === null ? null : planStampOf(previousText)
+    const submitted = planStampOf(content)
+    const sameSubstance = previousText !== null && planSubstance(previousText) === planSubstance(content)
+    const needsStamp = previous === null || previous.version === null
+    const changed = !sameSubstance
+    const from = previous?.version ?? null
+    let to: number
+    if (!changed && from !== null) to = from
+    else if (from !== null) to = from + 1
+    else to = submitted.version ?? 1
+    const asOf = changed ? today() : previous?.asOf ?? today()
+    if (!changed && from !== null) {
+      // Saving the same plan again is not a plan revision: no write, no event,
+      // no version bump. The receipt says so instead of pretending otherwise.
+      plan = { from, to, bumped: false, changed: false }
+      return {
+        path: relative,
+        bytes: Buffer.byteLength(previousText ?? '', 'utf8'),
+        sha256: sha256Text(previousText ?? ''),
+        ...(schema === undefined ? {} : { schema }),
+        warnings: [`方案内容没有变化：版本保持 v${String(to)}，没有写文件，也没有记改版`],
+        plan,
+      }
+    }
+    content = stampPlan(content, to, asOf)
+    plan = { from, to, bumped: to !== from, changed: changed || needsStamp }
+    planAmended = changed && previousText !== null && to !== from
+  }
   // What judged this file, and what it looked like when it was judged. Without
   // the pair, "yesterday's artifact passed, today's does not" has no explanation
   // in the ledger, and a file edited outside the channel looks like one that was
@@ -296,14 +429,20 @@ export async function writeArtifact(root: string, input: WriteArtifactInput): Pr
   const card = cardForPath(relative)
   const cardHash = card === undefined ? undefined : canonicalYamlHash(card)
   const warnings: string[] = []
+  if (plan !== undefined && plan.bumped) {
+    warnings.push(plan.from === null
+      ? `方案版本由写入通道定为 v${String(plan.to)}（之前没有 version）`
+      : `方案版本由写入通道从 v${String(plan.from)} 升到 v${String(plan.to)}：立题段文档与 claims 要按 v${String(plan.to)} 重签；实验与证据保留原来的 based_on_plan，不用重跑或清退`)
+  }
   if (schema !== undefined) {
-    const result = validateText(schema, input.content)
+    const result = validateText(schema, content)
     if (!result.ok) throw new ArtifactError(`${relative} 不满足 ${schema}：${result.errors.join('；')}`)
   }
   // Pre-registration may be stamped on the way in; everything below (hash,
   // style, the bytes on disk) works on the stamped text, so the ledger hash is
   // the hash of the file that still exists.
-  const content = await freezeDecision(root, relative, input.content) ?? input.content
+  const stamped = await freezeDecision(root, relative, content) ?? content
+  content = stamped
   const bytes = Buffer.byteLength(content, 'utf8')
   const digest = sha256Text(content)
   const baseline = isProsePath(relative) ? await voiceBaseline(root) : undefined
@@ -390,16 +529,33 @@ export async function writeArtifact(root: string, input: WriteArtifactInput): Pr
       ...(style === undefined ? {} : { styleWarnings: style.issues.length }),
       sha256: digest,
       ...(input.rebuiltFrom === undefined ? {} : { rebuiltFrom: input.rebuiltFrom }),
+      ...(input.source === undefined ? {} : { source: input.source }),
       ...(cardHash === undefined ? {} : { cardHash }),
+      ...(plan === undefined
+        ? {}
+        : { planVersion: plan.to, planBumped: plan.bumped, planChanged: plan.changed }),
       styleHash: STYLE_RULESET,
     },
   })
   if (ledgerError !== null) warnings.push(`ledger 写入失败：${ledgerError}`)
+  if (planAmended && plan !== undefined) {
+    const amendError = await safeAppend(root, {
+      type: 'plan.amend',
+      actor: input.actor ?? 'ai',
+      ...(input.project === undefined ? {} : { project: input.project }),
+      ...(input.skill === undefined ? {} : { skill: input.skill }),
+      generated: [relative],
+      data: { from: plan.from, to: plan.to },
+    })
+    if (amendError !== null) warnings.push(`ledger 写入失败：${amendError}`)
+  }
   return {
     path: relative,
     bytes,
+    sha256: digest,
     ...(schema === undefined ? {} : { schema }),
     warnings,
     ...(ledgerError === null ? {} : { ledgerError }),
+    ...(plan === undefined ? {} : { plan }),
   }
 }

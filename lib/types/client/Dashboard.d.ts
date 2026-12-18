@@ -49,11 +49,12 @@ export declare function ViewTabs({ tabs, active, onChange }: {
     onChange: (tab: OverviewTab) => void;
 }): import("react").JSX.Element;
 /**
- * 方案版本与过期项。
+ * 方案版本与待重签项。
  *
  * 单方案是这一版的硬约束：`plan.md` 带版本号，其它合同文件写 `based_on_plan`。
- * 过期项放在版本旁边而不是藏进核对页，因为"方案改了、产物没重做"是最容易被
- * 忘掉的失败；它不是错误，是需要一次重写或一句"仍然适用"。
+ * 待重签项放在版本旁边而不是藏进核对页，因为"方案改了、主张还是旧版"是最
+ * 容易被忘掉的事；它不是错误，是主张要说一句"仍然适用"。证据的旧版本只作
+ * 溯源，不在这里算过期。
  */
 export declare function PlanPanel({ plan, stale }: {
     plan: PlanSummary;

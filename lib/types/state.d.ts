@@ -54,7 +54,7 @@ export interface ExperimentSummary {
     readonly cost?: Record<string, number>;
     readonly run: RunSummary;
 }
-/** 方案版本与失效：`stale` 是"有没有过期产物"的那一位，不改组件名。 */
+/** 方案版本与失效：`stale` 是"立题文档或主张还等着按当前方案重签"的那一位。 */
 export interface PlanSummary {
     readonly version: number | null;
     readonly asOf: string | null;

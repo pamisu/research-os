@@ -175,7 +175,7 @@ test('the stage page shows the substance and one gate strip, not a checklist', a
     // The frame page carries the three ledgers that replaced the decision card:
     // the plan's version, the human's rulings, and what got killed and why it
     // could come back. All three are read-only.
-    assert.ok(survey.includes('方案版本与过期项'))
+    assert.ok(survey.includes('方案版本与待重签项'))
     assert.ok(survey.includes('裁决账（只读）'))
     assert.ok(survey.includes('教训账（只读）'))
     assert.ok(survey.includes('对照覆盖'))

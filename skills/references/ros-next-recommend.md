@@ -11,7 +11,9 @@
 | `stage` / `state` | 当前段与门禁状态。`gate=blocked` 时不要推荐 `/ros-pass`。 |
 | `plan=…` | 方案的 `version` 与 `as_of`。没有 `version` 说明 plan.md 还没成形，先补它。 |
 | `missing=` | 缺哪些产物。按“产物 → 字段 → 审计错误”的顺序取最便宜的一件。 |
-| `stale=` | 过期产物：`based_on_plan` 落后于当前方案版本。方案改过而下游没重做时出现。 |
+| `stale=` | 待重签：立题段文档或 claims 的 `based_on_plan` 落后于当前方案版本。内容没变就只改那一行。 |
+| `later=` | 后续阶段的材料已经提前写好；不挡本段，不用管它，也别因此推荐清退。 |
+| `behind=` | 证据基于旧版方案；只作溯源，不挡门禁。要引用它就在 claims 里按当前版本重新声明。 |
 | `comparisons=` | 对照覆盖，`✗` 的那一格要一张带原文引文的对照卡。 |
 | `rulings=` / `lessons=` | 裁决与教训的条数；末尾三条是内容。停滞后要 `clears_stall`，路线复活要 `revives`。 |
 | `handoff=` | 交接的时间、阶段、方案版本，以及落后了多少条事件。`stale` 或缺失时它优先于补产物。 |
@@ -23,7 +25,7 @@
 推荐的前提是“这条命令敲下去不会被立刻拒绝”。所以顺序是固定的：
 
 1. **交接**：`handoff=stale|missing` 且项目已经跑了不少事件 → `/ros-session 记录`。
-2. **卡死**：`gate` 里有 `stalled`、越段产物、或 `plan=null` → 先解决它（`/ros-back` 已是人的动作，只能推荐；越段产物要清退或改段）。
+2. **卡死**：`gate` 里有 `stalled` 或 `plan=null` → 先解决它（`/ros-back` 已是人的动作，只能推荐；要进下一段就 `/ros-pass`）。
 3. **补产物**：`missing` 第一项决定该敲哪条段命令，`/ros-frame`、`/ros-prove`、`/ros-present`。
 4. **补字段**：产物齐了但 schema 不过，同一条段命令带上“改哪份文件、缺哪个字段”。
 5. **推进**：门禁过了只能推 `/ros-pass`，并写清“这一步只有人敲”。
@@ -36,7 +38,7 @@
 下一步：/ros-frame 按 plan.md 的缺口那节补 explanations（两条：字段缺失 vs 方法退化），并补缺口与方法的对照卡
 理由：缺的两件都在立题门禁里，补完才能 /ros-pass；交接已落后，补完顺手 /ros-session 重写。
 前置：plan.md 已有 version；不需要新的检索。
-不要做：不要先跑实验，experiments/ 里已有 prereg 会被判越段。
+不要做：不要为了过门禁去清退 experiments/ 里的旧证据；它们只作溯源，不挡门禁。
 ```
 
 规则：

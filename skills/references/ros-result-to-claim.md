@@ -24,4 +24,4 @@ claims 更新即停。
 ## Forbidden
 - 不把 pending 改成 supported（没有证据）。
 - 不用未读过的论文当 evidence。
-- 不改 claim 文本以迁就结果；确需改，让人类用 `/ros-back <理由>` 开回退，或另开一条主张。
+- 不改 claim 文本以迁就结果；确需收窄或换范围，把方案与 claims 按当前版本重新声明（方案改版由写入通道加版本，不用 `/ros-back`），或另开一条主张。

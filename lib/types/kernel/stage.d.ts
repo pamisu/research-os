@@ -58,10 +58,23 @@ export interface StageGate {
     /** Artifact existence and schema only. */
     readonly artifactPass: boolean;
     readonly missing: string[];
-    /** Files whose `based_on_plan` lags the plan. */
+    /** Plan-derived documents (survey / novelty / claims / comparisons) that must be re-declared. */
     readonly stale: StaleReport[];
-    /** Legacy seven-stage projects: artifacts of a stage the project has not reached. */
-    readonly pollution: string[];
+    /**
+     * Artifacts owned by a later stage that are already on disk.
+     *
+     * These are not stray files: a project that went back a stage keeps what it
+     * already produced. They wait for their own stage and never block this one.
+     */
+    readonly later: string[];
+    /**
+     * Evidence and other artifacts whose `based_on_plan` names an older plan.
+     *
+     * Provenance, not a deadline: the experiments were run under that version and
+     * stay valid as evidence of what they measured. Only claims and the framing
+     * documents are re-declared against the current plan.
+     */
+    readonly behind: StaleReport[];
     readonly audit: AuditReport;
     readonly required: string[];
     readonly schemas: SchemaReport[];
@@ -78,14 +91,16 @@ export interface StageGate {
     readonly stalls: number;
     readonly next?: Stage;
 }
+export declare function isPlanDerived(path: string): boolean;
 /**
  * Artifacts that belong to a later stage than the project currently has.
  *
- * This is not the old `scanPollution`. A deliberate rollback leaves the previous
- * route's files in place on purpose, and asking the human to delete them (or to
- * waive them) was the wrong response: it threw away negative results and forced
- * a filing decision into a research decision. Files are now filtered by `stale`,
- * and this list only reports files a stage could not have produced at all.
+ * This used to be `pollution`, and it blocked the gate until the human deleted
+ * or retired every such file. That turned a stage boundary into a reason to
+ * throw away evidence: a project that went back from prove to frame had to
+ * clear its experiments before it could go forward again. Now the list is
+ * informational. A later-stage file waits for its own stage; the current gate
+ * judges its own deliverables and nothing else.
  */
 export declare function scanOutOfStage(root: string, stage: Stage): Promise<string[]>;
 /** Experiment ids that currently have a prereg file. */
@@ -146,7 +161,6 @@ export interface BackInput {
     readonly actor: 'human';
 }
 export interface BackResult extends StageAdvance {
-    readonly planVersion: number | null;
     /** The ruling the rollback reason was transcribed into. */
     readonly ruling?: {
         readonly id: string;
@@ -155,20 +169,16 @@ export interface BackResult extends StageAdvance {
 /**
  * Roll a stage back after it passed.
  *
- * This is the only backward action. It does three things and nothing else: the
- * plan version goes up, so every artifact that claims an older version is stale
- * by construction; the human's reason is transcribed verbatim into the ruling
- * ledger, because a reason that only lives in a chat log is lost; and the stage
- * moves. It does not archive the abandoned route, tag its files, or keep them
- * "for the record". Debris that stays readable is read as current by the next
- * session, and a project that keeps every route it ever tried stops having a
- * plan at all.
+ * This is the only backward action, and it moves the stage only. The plan is a
+ * separate document with its own version: a revision bumps it at the moment of
+ * writing (the write channel owns the number), so going back a stage is not a
+ * plan change and does not invalidate anything by itself. The human's reason is
+ * still transcribed verbatim into the ruling ledger, because a reason that only
+ * lives in a chat log is lost.
  *
- * What survives a rollback is a lesson: the model writes one entry (route, why,
- * cite, revive_if, salvaged) and then calls `research_retire`, which deletes the
- * route's files. Until that happens the stale files block the next gate, so the
- * choice is "rewrite it against the new plan" or "distil it and delete it".
- * There is no third option where it quietly stays.
+ * A rollback leaves the route's files where they are. Whether a route is dead is
+ * decided when the plan is revised or when someone calls `research_retire`, not
+ * by the act of moving backwards.
  */
 export declare function backStage(root: string, input: BackInput): Promise<BackResult>;
 export interface StageIntegrity {

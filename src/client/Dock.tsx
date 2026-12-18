@@ -263,7 +263,7 @@ export function Dock() {
       return
     }
     kernelStatus.set({
-      // 侧栏角标改成过期产物数：段内没有待批决策了，但"方案改了、产物没重做"仍需一眼可见。
+      // 侧栏角标改成待重签项数：段内没有待批决策了，但"方案改了、主张还是旧版"仍需一眼可见。
       pending: state.gate.stale.length,
       stage: state.stage,
       project: projectId,
@@ -486,7 +486,7 @@ export function Dock() {
 
                 <section className="ros-dock-section" id="ros-plan">
                   <div className="ros-dock-section-head">
-                    <span>方案版本与过期项</span>
+                    <span>方案版本与待重签项</span>
                     <span className="ros-dock-count">{state.plan.version === null ? '没有版本号' : `v${String(state.plan.version)}`}</span>
                   </div>
                   <PlanPanel plan={state.plan} stale={gate?.stale ?? []} />
@@ -533,7 +533,7 @@ export function Dock() {
                       ) : null}
                       {gate.stale.length > 0 ? (
                         <div className="ros-gate-row is-fail">
-                          <span>过期</span>
+                          <span>待重签</span>
                           <div>{gate.stale.map((item) => <code key={item.path} title={item.path}>{artifactLabel(item.path)}</code>)}</div>
                         </div>
                       ) : null}
@@ -596,7 +596,7 @@ export function Dock() {
                     <div><span>根目录</span><code>{state.root}</code></div>
                     <div><span>阶段</span><span>{stageLabel(stage)}</span></div>
                     <div><span>接管</span><span>{state.lifecycle === 'active' ? '已激活' : '进行中'}</span></div>
-                    <div><span>方案</span><span>{state.plan.version === null ? '没有版本号' : `v${String(state.plan.version)}`}{state.plan.stale ? ' · 有过期项' : ''}</span></div>
+                    <div><span>方案</span><span>{state.plan.version === null ? '没有版本号' : `v${String(state.plan.version)}`}{state.plan.stale ? ' · 有待重签项' : ''}</span></div>
                     <div><span>账本</span><span>裁决 {state.rulings.count} 条 · 教训 {state.lessons.count} 条 · 对照 {state.comparisons.length} 张</span></div>
                     <div><span>ledger</span><span>{state.timeline.total} 条</span></div>
                   </div>

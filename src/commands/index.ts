@@ -274,6 +274,7 @@ export function buildInstruction(skill: string, rawInput: string, context: Proje
     '',
     '── 停在人类处 ──',
     '阶段推进与回退是人类的动作：要前进请人类敲 /ros-pass，要撤回请人类敲 /ros-back <理由>。不要自己改 stage。',
+    '方案不是阶段动作：任何阶段都能写 plan.md，版本由写入通道自动加一，不用回退；改完把 claims 按新版重签，证据保留原版本。',
     ...(readOnly
       ? ['推荐里写到 /ros-pass、/ros-back、/ros-rule、/ros-project 时，只写给人敲，不要自己执行。']
       : ['这一轮改过合同文件时，收工前提醒人类敲 /ros-session 记一份交接：下一个会话的开工简报会先带上它。']),
@@ -460,26 +461,26 @@ async function rebuildBrief(
   if (stage === 'frame') {
     lines.push(`本段要交的 plan.md 七节，顺序固定：${PLAN_SECTION_TITLES.map((title, index) => `${String(index + 1)}. ${title}`).join('；')}`)
     lines.push('本段还要交：literature/survey.md、literature/novelty.md、claims/claims.yaml、comparisons/*.yaml（缺口与方法两格）。')
-    lines.push('实证与成稿的产物在本段写不了：越段的只能清退，或等进段后重建。')
+    lines.push('实证与成稿的产物在本段写不了：已经提前做好的会列在 later，不挡本段门禁；要动它们先由人 /ros-pass 进段。')
   } else if (stage === 'prove') {
     lines.push('本段要交：每个 experiments/<id>/ 的 prereg.yaml、results.json、verdict.md；evidence/frozen.yaml 每个可引用数字一行；comparisons 的「实验」格。')
-    lines.push('plan.md 与 claims/claims.yaml 也是本段门禁的一部分，但它们属于前一段：只在门禁判它不合格时改，改就是改结论。')
+    lines.push('plan.md 在实证段也能改：写它，版本由写入通道加一，不用回退；改完把 claims/claims.yaml 按新版重签，实验与证据保留原版本。')
     lines.push('预注册只能是 status: draft。跑完之后补的预注册写成 approved，等于把看过结果说成设计；门禁不会替你分辨，人会在评审时问。')
     lines.push('run.yaml 记录的是真跑过：命令、退码、耗时、输入输出哈希。没有这些就别造一份，把缺口写进清单。')
   } else {
     lines.push('本段要交：paper/main.tex、paper/claims-map.yaml（每条 claim 有节、每节有 claim）、reviews/<rN>/review.md、reviews/<rN>/responses.yaml（有评审就有回复）、paper/venue.yaml、paper/figures/*、comparisons 的「写作」格。')
     lines.push('正文里的每个数只能来自 evidence/frozen.yaml：表里没有的数，要么补进冻结表并写清来源，要么不写。')
-    lines.push('plan.md、claims、experiments、evidence 本段也能写，但那是改前两段的结论：只有门禁报错时才动。')
+    lines.push('plan.md、claims、experiments、evidence 本段也能写，改前两段的结论：只有门禁报错或证据逼着改时才动；改 plan.md 版本由写入通道加一。')
   }
   if (context.plan.version !== null) {
-    lines.push(`plan.md 现在是 v${String(context.plan.version)}：重写它就把 version 加一，下游按版本判过期，同号重写等于没改。`)
+    lines.push(`plan.md 现在是 v${String(context.plan.version)}：版本由写入通道管，内容变了它自动加一，同内容重写不升版；claims 与立题文档要按新版重签。`)
   }
   const missing = [...new Set(context.gate.missing)]
   if (missing.length > 0) lines.push(`门禁现在缺：${missing.join('、')}`)
   const failed = context.gate.schemas.filter((item) => !item.ok)
   for (const row of failed.slice(0, 5)) lines.push(`字段不合格：${row.path}：${row.errors.slice(0, 3).join('；')}`)
-  if (context.gate.pollution.length > 0) {
-    lines.push(`越段产物（本段写不了，只能清退或等进段）：${context.gate.pollution.slice(0, 8).join('、')}`)
+  if (context.gate.later.length > 0) {
+    lines.push(`后续阶段的产物已经在（不挡本段，等进段再处理）：${context.gate.later.slice(0, 8).join('、')}`)
   }
   const uncovered = context.gate.comparisons.filter((slot) => !slot.covered)
   if (uncovered.length > 0) lines.push(`缺对照卡的位置：${uncovered.map((slot) => slot.at).join('、')}`)
@@ -993,7 +994,7 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
    */
   disposers.push(registry.register({
     name: 'ros-doctor',
-    description: '体检（只查不改）：骨架缺什么、旧阶段名与旧账会怎么迁、门禁缺什么、哪些产物过期。要修敲 /ros-project rebuild <id>。',
+    description: '体检（只查不改）：骨架缺什么、旧阶段名与旧账会怎么迁、门禁缺什么、哪些产物待重签、哪些证据基于旧版方案。要修敲 /ros-project rebuild <id>。',
     async handler(invocation) {
       const workspace = await host.resolveWorkspace(invocation.agent.id)
       if (!hasRegistry(workspace.path)) {
@@ -1049,7 +1050,7 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
       const uncovered = context.gate.comparisons.filter((slot) => !slot.covered)
       if (uncovered.length > 0) lines.push(`缺对照（每格要有同类工作的原文依据）：${uncovered.map((slot) => slot.at).join('、')}`)
       if (context.gate.stale.length > 0) {
-        lines.push(`过期产物：${context.gate.stale.map((item) => `${item.path}（基于 v${item.basedOn === null ? '?' : String(item.basedOn)}，方案已到 v${String(item.current)}）`).join('、')}`)
+        lines.push(`待重签：${context.gate.stale.map((item) => `${item.path}（基于 v${item.basedOn === null ? '?' : String(item.basedOn)}，方案已到 v${String(item.current)}）`).join('、')}`)
       }
       lines.push(`核对：${String(auditErrors.length)} 个错误，${String(context.gate.audit.warnings.length)} 条提醒`)
       for (const row of auditErrors.slice(0, 5)) lines.push(`  - ${row.code}: ${row.message}`)
@@ -1173,7 +1174,7 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
    */
   disposers.push(registry.register({
     name: 'ros-back',
-    description: '人类回退阶段：/ros-back <理由>。理由必填，原话逐字写进 rulings/rulings.yaml。',
+    description: '人类回退阶段：/ros-back <理由>。只移动阶段，不改方案版本；理由必填，原话逐字写进 rulings/rulings.yaml。',
     input: { hint: '为什么撤回这一段（必填，会逐字记录）' },
     async handler(invocation) {
       const reason = invocation.rawInput.trim()
@@ -1194,9 +1195,7 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
       }
       try {
         const result = await backStage(target.root, { project: target.entry.id, reason, actor: 'human' })
-        const planLine = result.planVersion === null
-          ? '方案没有 version（plan.md 缺 frontmatter）：下游产物没法按版本判过期，先补 version'
-          : `方案升到 v${String(result.planVersion)}：旧路线的产物现在全部过期，理由已逐字记进裁决账`
+        const planLine = '方案版本没有变：回退只移动阶段。要改方案就在新阶段的命令里直接写 plan.md，版本由写入通道加一'
         return {
           kind: 'success',
           text: [
@@ -1740,8 +1739,8 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
         lines.push(`要补字段（${String(failed.length)} 个文件）：`)
         for (const row of failed.slice(0, 5)) lines.push(`  - ${row.path}: ${row.errors.slice(0, 2).join('；')}`)
       }
-      if (context.gate.pollution.length > 0) {
-        lines.push(`越段产物（这一段不该有，门禁会拦）：${context.gate.pollution.slice(0, 6).join('、')}`)
+      if (context.gate.later.length > 0) {
+        lines.push(`后续阶段的产物已经在（不挡本段，等进段再处理）：${context.gate.later.slice(0, 6).join('、')}`)
       }
       const auditErrors = context.gate.audit.errors
       if (auditErrors.length > 0) {
@@ -1749,7 +1748,7 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
         for (const issue of auditErrors.slice(0, 5)) lines.push(`  - ${issue.code}：${issue.message}`)
       }
       if (context.gate.stale.length > 0) {
-        lines.push(`过期产物：${context.gate.stale.map((item) => `${item.path}（方案已到 v${String(item.current)}）`).join('、')}`)
+        lines.push(`待按当前方案重签：${context.gate.stale.map((item) => `${item.path}（方案已到 v${String(item.current)}）`).join('、')}`)
       }
     }
     if (check.unmapped.length > 0) {

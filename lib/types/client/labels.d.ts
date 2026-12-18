@@ -16,14 +16,14 @@ export declare function artifactDescription(path: string): string;
  * Used for gate details, audit messages and next-action copy.
  */
 export declare function humanizeText(text: string): string;
-export interface PollutionGroup {
+export interface LaterGroup {
     readonly key: string;
     readonly label: string;
     readonly count: number;
     readonly examples: string[];
 }
-/** Group out-of-stage files so the gate can say "实验缓存 2 项" instead of 20 paths. */
-export declare function pollutionGroups(paths: readonly string[]): PollutionGroup[];
+/** Group later-stage files so the gate can say "实验缓存 2 项" instead of 20 paths. */
+export declare function laterGroups(paths: readonly string[]): LaterGroup[];
 /** Human title for an audit code; the machine code stays available as a tooltip. */
 export declare function auditCodeLabel(code: string): string;
 export declare function imageFiles(files: readonly ArtifactFile[]): ArtifactFile[];

@@ -147,7 +147,10 @@ export interface StageGate {
   artifactPass: boolean
   missing: string[]
   stale: StaleReport[]
-  pollution: string[]
+  /** Artifacts owned by a later stage that already exist; informational. */
+  later: string[]
+  /** Artifacts (evidence) built under an older plan; provenance, not blocking. */
+  behind: StaleReport[]
   audit: AuditReport
   required: string[]
   schemas: SchemaReport[]
@@ -311,7 +314,7 @@ export interface ClaimEntry {
   evidence?: { kind?: string; ref?: string }[]
 }
 
-/** 方案版本与失效：`stale` 是"有没有过期产物"的那一位。 */
+/** 方案版本与失效：`stale` 是"立题文档或 claims 还等着按当前方案重签"的那一位。 */
 export interface PlanSummary {
   version: number | null
   asOf: string | null

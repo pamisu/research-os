@@ -1028,11 +1028,11 @@ html[data-ds-dark-theme] .ros-dock {
 }
 .ros-pass-note b { display: block; color: var(--ros-ink); }
 .ros-pass-note span { color: var(--ros-muted); }
-.ros-pollution-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
-.ros-pollution { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--ros-line); border-radius: 6px; }
-.ros-pollution b { font-size: 12px; }
-.ros-pollution span { font-size: 11px; color: var(--ros-amber); }
-.ros-pollution small { font-size: 10.5px; color: var(--ros-faint); }
+.ros-later-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.ros-later { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--ros-line); border-radius: 6px; }
+.ros-later b { font-size: 12px; }
+.ros-later span { font-size: 11px; color: var(--ros-amber); }
+.ros-later small { font-size: 10.5px; color: var(--ros-faint); }
 
 /* ── literature ─────────────────────────────────────────────────────────── */
 
@@ -1881,6 +1881,7 @@ h4.ros-md-h { font-size: 13.5px; }
 .ros-gate-strip details { flex-basis: 100%; }
 .ros-gate-strip summary { font-size: 11.5px; color: var(--ros-faint); cursor: pointer; }
 .ros-gate-strip summary:hover { color: var(--ros-accent); }
+.ros-gate-note { font-size: 11.5px; color: var(--ros-faint); }
 
 @media (max-width: 1180px) {
   .ros-spine { grid-template-columns: repeat(3, minmax(0, 1fr)); }

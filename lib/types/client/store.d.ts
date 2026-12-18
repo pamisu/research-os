@@ -23,7 +23,7 @@ export declare const panelStore: {
     subscribe(listener: Listener): () => void;
 };
 export interface KernelStatus {
-    /** 过期产物数（方案改了、产物没重做）；驱动侧栏角标。 */
+    /** 待重签项数（方案改了、立题文档或 claims 还是旧版）；驱动侧栏角标。 */
     readonly pending: number;
     readonly stage: string;
     readonly project: string;

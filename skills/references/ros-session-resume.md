@@ -7,7 +7,7 @@
 
 交接会过期，文件不会。四件事按顺序对：
 
-1. **阶段与方案版本**：`handoff.md` 的 frontmatter 与 `research_context` 的 stage、`plan.md` 的 `version` 是否一致。不一致就是这一轮之后有人推进或回退过。
+1. **阶段与方案版本**：`handoff.md` 的 frontmatter 与 `research_context` 的 stage、`plan.md` 的 `version` 是否一致。不一致就是这一轮之后有人推进过阶段、改过方案（version 由写入通道加一），或写了一份新交接；回退只移动阶段，不改版本。
 2. **门禁现状**：交接说“卡在 e2”，现在门禁还缺的是不是那几份。缺的变了，说明有人补过。
 3. **交接点名的文件**：`handoff.md` 里提到的路径逐个看还在不在；被删的，查 `lessons/lessons.yaml` 是不是清退了。
 4. **下一步的前置**：交接说“下一步跑 e2”，那 `prereg.yaml` 在不在、`status` 是不是 approved。缺前置就先补前置。

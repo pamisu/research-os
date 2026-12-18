@@ -65,8 +65,8 @@
 
   <!-- single plan -->
   <rect x="24" y="292" width="932" height="66" rx="10" fill="#fff" stroke="#d8d4e6" stroke-width="1.5"/>
-  <text x="44" y="316" class="cap">单方案：同一时刻只有一个 plan.md。产物写 based_on_plan，方案升版后落后的一律标过期，门禁不放行。</text>
-  <text x="44" y="340" class="s">回退不是删文件：旧路线的预注册、结果、判决留在原地当负结果，只是不再参与当前阶段的门禁。</text>
+  <text x="44" y="316" class="cap">单方案：同一时刻只有一个 plan.md。内容变了写入通道把版本加一；立题文档与 claims 要重签，证据保留原版本只作溯源。</text>
+  <text x="44" y="340" class="s">回退只移动阶段，不改方案版本；改方案不用回退。旧路线确定死掉才清退。</text>
 
   <!-- ledgers -->
   <rect x="24" y="374" width="300" height="66" rx="10" fill="#fdf7ff" stroke="#d8b4fe" stroke-width="1.5"/>

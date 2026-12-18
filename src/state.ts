@@ -97,7 +97,7 @@ export interface ExperimentSummary {
   readonly run: RunSummary
 }
 
-/** 方案版本与失效：`stale` 是"有没有过期产物"的那一位，不改组件名。 */
+/** 方案版本与失效：`stale` 是"立题文档或主张还等着按当前方案重签"的那一位。 */
 export interface PlanSummary {
   readonly version: number | null
   readonly asOf: string | null
@@ -447,7 +447,7 @@ export async function collectState(workspacePath: string, entry: ProjectEntry): 
   // a new requirement, it only makes the content visible in the workbench.
   const digest = await readDigest(dir, { experiments })
 
-  // 方案版本与失效：过期与否以当前门禁为准，不在这里重新实现一遍比较逻辑。
+  // 方案版本与失效：待重签与否以当前门禁为准，不在这里重新实现一遍比较逻辑。
   const stalePlan = gate.stale.length > 0
   const plan: PlanSummary = { version: planState.version, asOf: planState.asOf, stale: stalePlan }
   const rulingsSummary: RulingsSummary = {
@@ -470,7 +470,7 @@ export async function collectState(workspacePath: string, entry: ProjectEntry): 
     id: card.id,
     at: card.at,
     verdict: card.verdict,
-    // 没写 based_on_plan 的卡不算过期：沉默是缺声明，由 audit 报告，不在这里判死。
+    // 没写 based_on_plan 的卡不算待重签：沉默是缺声明，由 audit 报告，不在这里判死。
     stale: card.basedOnPlan !== null && planState.version !== null && card.basedOnPlan < planState.version,
   }))
 

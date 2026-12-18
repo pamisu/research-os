@@ -42,7 +42,7 @@ import {
   SurveyBrief,
   digestOf,
 } from './story.js'
-import { artifactDescription, artifactLabel, humanizeText, imageFiles, pollutionGroups } from './labels.js'
+import { artifactDescription, artifactLabel, humanizeText, imageFiles, laterGroups } from './labels.js'
 import { OtherView } from './OtherView.js'
 import { panelStore } from './store.js'
 import { NOOP_VIEW, useViewState, type ViewStateApi } from './viewState.js'
@@ -413,7 +413,7 @@ export function Overview({
             </MovableCard>
 
             <MovableCard id="plan" span="ros-span-5" view={view}>
-              <PanelCard title="方案版本与过期项" count={state.plan.version === null ? '没有版本号' : `p v${String(state.plan.version)}`} className="ros-card-flat">
+              <PanelCard title="方案版本与待重签项" count={state.plan.version === null ? '没有版本号' : `p v${String(state.plan.version)}`} className="ros-card-flat">
                 <PlanPanel plan={state.plan} stale={state.gate.stale} />
               </PanelCard>
             </MovableCard>
@@ -601,7 +601,7 @@ export function StageView({ state, stage, report, workspaceId, projectId, onFile
               <LessonsPanel lessons={state.lessons} />
             </PanelCard>
           </div>
-          <PanelCard title="方案版本与过期项" count={state.plan.version === null ? '没有版本号' : `v${String(state.plan.version)}`}>
+          <PanelCard title="方案版本与待重签项" count={state.plan.version === null ? '没有版本号' : `v${String(state.plan.version)}`}>
             <PlanPanel plan={state.plan} stale={report?.stale ?? []} />
           </PanelCard>
           <PanelCard title="调研结论：基线、指标、还没解释的现象" count="来自 literature/survey.md">
@@ -668,8 +668,8 @@ export function StageView({ state, stage, report, workspaceId, projectId, onFile
       <details className="ros-details">
         <summary>本阶段规则与产出说明</summary>
         <p>{hint}</p>
-        <p>门禁只检查材料齐不齐、文件之间对不对得上。它判不了研究成立与否：看到「手续齐全」只说明这一段的纸面工作做完了。越界材料会被内核拒绝并记入过程记录。</p>
-        <p>阶段只有人类能移动：通过敲 <code>{passCommand()}</code>，回退敲 <code>{backCommand()}&lt;理由&gt;</code>。回退会让方案版本 +1，下游产物自动过期。</p>
+        <p>门禁只检查材料齐不齐、文件之间对不对得上。它判不了研究成立与否：看到「手续齐全」只说明这一段的纸面工作做完了。后续阶段的材料会列出来，但不挡本段。</p>
+        <p>阶段只有人类能移动：通过敲 <code>{passCommand()}</code>，回退敲 <code>{backCommand()}&lt;理由&gt;</code>。回退只移动阶段，不改方案版本；改方案就在当前阶段写 <code>plan.md</code>，版本由写入通道加一。</p>
       </details>
     </div>
   )
@@ -695,9 +695,10 @@ function GateStrip({ state, stage, report, present, total, onFile, onCopyPrompt,
   const pass = report?.pass === true
   const missing = report?.missing ?? []
   const auditErrors = report?.audit.errors ?? []
-  const pollution = report?.pollution ?? []
+  const later = report?.later ?? []
+  const behind = report?.behind ?? []
   const failedSchemas = (report?.schemas ?? []).filter((schema) => !schema.ok)
-  // 阻塞项里没有"待批决策"这一格了：段内没有审批，剩下的是过期、缺对照与核对错误。
+  // 阻塞项里没有"待批决策"这一格了：段内没有审批，剩下的是待重签、缺对照与核对错误。
   const stale = report?.stale ?? []
   const uncovered = (report?.comparisons ?? []).filter((slot) => !slot.covered)
   const blockers = missing.length + auditErrors.length + failedSchemas.length + stale.length + uncovered.length
@@ -740,7 +741,7 @@ function GateStrip({ state, stage, report, present, total, onFile, onCopyPrompt,
           )}
           {stale.length === 0 ? null : (
             <div className="ros-gate-missing">
-              过期产物：{stale.map((item) => `${artifactLabel(item.path)}（基于 v${String(item.basedOn ?? '?')}，方案已到 v${String(item.current)}）`).join('、')}
+              待重签：{stale.map((item) => `${artifactLabel(item.path)}（基于 v${String(item.basedOn ?? '?')}，方案已到 v${String(item.current)}）`).join('、')}
             </div>
           )}
           {uncovered.length === 0 ? null : (
@@ -748,9 +749,14 @@ function GateStrip({ state, stage, report, present, total, onFile, onCopyPrompt,
               对照缺：{uncovered.map((slot) => slot.at).join('、')}——这一格只有模型自己的判断
             </div>
           )}
-          {pollution.length === 0 ? null : (
-            <div className="ros-gate-missing">
-              越界材料 {pollution.length} 项：{pollutionGroups(pollution).map((group) => `${group.label}（${String(group.count)}）`).join('、')}
+          {later.length === 0 ? null : (
+            <div className="ros-gate-note">
+              后续阶段的材料 {later.length} 项（提前写好，不挡本段）：{laterGroups(later).map((group) => `${group.label}（${String(group.count)}）`).join('、')}
+            </div>
+          )}
+          {behind.length === 0 ? null : (
+            <div className="ros-gate-note">
+              基于旧版方案的证据 {behind.length} 项（只作溯源，不挡门禁）：{behind.map((item) => `${artifactLabel(item.path)}（v${String(item.basedOn ?? '?')}）`).join('、')}
             </div>
           )}
         </div>

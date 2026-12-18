@@ -17,7 +17,7 @@ export function Toggle() {
       ? '/ros-enable 恢复'
       : '/ros-project new <id> <目录> [标题] 开始'
   const state = mode === 'enforced'
-    ? (status.pending > 0 ? `${String(status.pending)} 项过期` : '就绪')
+    ? (status.pending > 0 ? `${String(status.pending)} 项待重签` : '就绪')
     : label
   const title = `Research OS · ${label}（${hint}）${status.projectTitle || status.project ? ` · ${status.projectTitle || status.project}` : ''}`
   return (

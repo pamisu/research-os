@@ -10,7 +10,7 @@
  * *materialized from the fixtures*: one source of truth, two demo projects.
  *
  *   demo/agent-guard       ← fixtures/present-ready  成稿完成，等 /ros-pass
- *   demo/retrieval-drift   ← fixtures/frame-stale    回退后下游过期，门禁挡住了
+ *   demo/retrieval-drift   ← fixtures/frame-stale    方案改版后调研待重签，门禁挡住了
  *
  * The generator owns exactly those two directories; anything else in the
  * workspace is left alone. It wipes and rebuilds its own directories, so a
@@ -54,9 +54,9 @@ const DEMOS = [
   {
     id: 'demo-retrieval-drift',
     root: 'demo/retrieval-drift',
-    title: '检索漂移指标（回退后下游过期）',
+    title: '检索漂移指标（方案改版后待重签）',
     fixture: 'frame-stale',
-    note: '回退把方案升到 v2，literature/survey.md 还基于 v1：门禁被 stale 挡住，正是界面上要看到的红灯。',
+    note: '方案内容改到 v2，literature/survey.md 还基于 v1：门禁被 stale 挡住，正是界面上要看到的红灯；实验与冻结表不会被要求清退。',
   },
   {
     id: 'human-test-demo',
@@ -128,7 +128,7 @@ async function main() {
     if (gate.missing.length > 0) console.log(`  missing: ${gate.missing.join(', ')}`)
     for (const row of gate.schemas.filter((item) => !item.ok)) console.log(`  schema ${row.path}: ${row.errors.join('; ')}`)
     if (gate.stale.length > 0) console.log(`  stale: ${gate.stale.map((row) => `${row.path}@v${String(row.basedOn ?? '?')}`).join(', ')}`)
-    if (gate.pollution.length > 0) console.log(`  pollution: ${gate.pollution.join(', ')}`)
+    if (gate.later.length > 0) console.log(`  later: ${gate.later.join(', ')}`)
     for (const row of gate.audit.errors) console.log(`  audit ${row.code}: ${row.message}`)
     for (const row of gate.audit.warnings.slice(0, 3)) console.log(`  warn ${row.code}: ${row.message}`)
     console.log(`  ${demo.note}`)

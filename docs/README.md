@@ -9,7 +9,7 @@
 |---|---|
 | 先知道这是个什么东西、怎么装 | 根目录 [README.md](../README.md) |
 | 一张图看懂分层、三段与门禁、武装回合、词表 | [architecture.md](architecture.md) |
-| 从上到下搞懂整个框架：不变量、门禁、内核逐个文件、审计 118 条 | [framework.md](framework.md) |
+| 从上到下搞懂整个框架：不变量、门禁、内核逐个文件、审计 117 条 | [framework.md](framework.md) |
 | 装好之后每天按什么顺序点 | [USER-GUIDE.md](USER-GUIDE.md) |
 | 让另一个智能体接着干 | 根目录 [AGENTS.md](../AGENTS.md) |
 

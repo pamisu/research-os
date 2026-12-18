@@ -53,10 +53,10 @@ shell 写目标含变量、命令替换或 `~` 时**拒绝而不猜**，fail-clo
 
 - `/ros-pass` 通过当前段。门禁必须过，`passStage` 只接受 `actor: 'human'`。
 - 一段被回退出去三次，门禁报 `stalled` 并停在那里：同一份产物再改一遍不解决方向问题，人写一条 `clears_stall` 裁决才继续。
-- `/ros-back <理由>` 通过之后回退。理由必填。框架做三件事：方案版本 +1、
-  你的原话逐字记成一条裁决（`source: back`）、`project.yaml` 退回上一段。
-  **旧产物既不打标签也不保留**，它们因为 `based_on_plan` 落后而挡门禁，
-  等你重写或清退（见第 3 节）。
+- `/ros-back <理由>` 通过之后回退。理由必填。框架做三件事：`project.yaml` 退回上一段、
+  你的原话逐字记成一条裁决（`source: back`）、账本记一条 `stage.back`。它不改方案版本：
+  改方案是在当前阶段写 `plan.md`，版本由写入通道加一，不用回退。
+  后续阶段的文件留在原地，列在 `later` 里，不挡门禁。
 
 **没有拒绝。** 你说"不行"，那句话变成一条裁决（`rulings/rulings.yaml`），
 不是一次点击。段内模型自由迭代，你随时可以打断。
@@ -69,11 +69,17 @@ shell 写目标含变量、命令替换或 `~` 时**拒绝而不猜**，fail-clo
 同一时刻只有一个 `plan.md`。它的 frontmatter 有 `version: N`。
 其它合同文件写 `based_on_plan: N`。
 
-- 方案改一版，`based_on_plan` 落后的一律 `stale`，门禁不放行（`checkStage` 的 `stale`）。
-- 回退 = 方案升一版。旧路线的预注册、三份判决、六条主张不会因为"阶段往后走了一步"
-  就重新变成合法产物：它们的版本号停在旧版。
-- **过期是一个期限，不是一个标签。** 落后只有两条出路：按新方案重写并更新
-  `based_on_plan`，或者清退（第 3.2 节）。没有第三种状态，也没有"留着并标记归档"。
+- **任何阶段都能改方案**：写 `plan.md` 即可。写入通道比较新旧内容（忽略 `version` 与
+  `as_of`），内容变了就把版本加一并记 `plan.amend`；内容没变不升版，也不写文件。
+  模型写进去的版本会被覆盖；账本说方案到过 vN，文件里的版本比 N 小就报 `plan.version.regressed`。
+- 版本只追到主张这一层。`literature/survey.md`、`literature/novelty.md`、`comparisons/*.yaml`
+  与 `claims/claims.yaml` 落后即 `stale`，所在阶段门禁不放行（`frame` 段四类都查，
+  `prove` 与 `present` 段只查必需的 `claims`）。
+- 证据（`experiments/*`、`evidence/frozen.yaml`）保留产生它时的版本，只作为 `behind` 显示，
+  不重跑、不清退。要引用旧版证据，就在当前版本的 claims 里重新声明。
+- **待重签是一个期限，不是一个标签。** 落后只有两条出路：按新方案重签（内容没变就只改
+  `based_on_plan`），或者清退（第 3.2 节，只有路线确定死掉时才做）。证据的版本落后不是
+  这两条里的任何一条。
 
 ### 3.1 方案只描述当前这一条路线
 
@@ -84,6 +90,7 @@ shell 写目标含变量、命令替换或 `~` 时**拒绝而不猜**，fail-clo
 第一版有一个「修改记录」小节，现在删了：改动的理由在裁决账里，改动本身在账本事件里，
 方案里那一份只是重复。写作卡把这条规矩变成硬错误：`plan.md` 出现卡外小节
 （`doc.section.unknown`）就挡门禁；那张卡的 7 节全部必需，没有可选节。
+版本是方案唯一的指针：旧版本不存档，新版本就在原来的文件里。
 
 ### 3.2 清退：先洗涤，再删除
 
@@ -129,7 +136,6 @@ shell 写目标含变量、命令替换或 `~` 时**拒绝而不猜**，fail-clo
 - `lesson.salvage.dangling`：说碎片进了某个文件，那个文件不存在。
 - `lesson.route.duplicate`：两条教训说的是同一条路线，说明没有洗涤。
 - `lesson.ledger.sprawl`：超过 25 条就报错。垃圾桶满了要倒，不是换个大桶。
-- `lesson.missing`：回退过，但一条教训都没有。
 
 **垃圾桶在哪。** 还有用的碎片写进 `other/` 下的普通文档（`other/` 是自由面，
 `write` 随便写）。方案里不许出现教训的 id：教训留在教训账里，方案只写现在这条路。
@@ -196,8 +202,8 @@ cite + 逐字 quote + 一句 what）、`ours`（我们选哪边）、`diff`（�
    对照对象在 `comparisons/_targets.yaml` 里立题时一次固定两到三篇，之后新增的卡
    若引用了名单之外的论文，报 `comparison.target.outside`：临时挑的对照是给自己
    找的最舒服的对手。
-4. **追版本。** 每张卡写 `based_on_plan`。方案升版后卡变 `comparison.stale`，
-   同其他产物一样只有两条路：重做，或者清退。
+4. **追版本。** 每张卡写 `based_on_plan`。方案升版后卡变 `comparison.stale`（warning）：
+   按当前方案核对并更新这一行，只有确定不成立时才清退。
 
 六条审计规则：`comparison.cite.unresolved`、`comparison.quote.short`、
 `comparison.quote.unverified`、`comparison.diff.vague`（"更好/更全面/更创新"这类词）、
@@ -274,14 +280,15 @@ cite + 逐字 quote + 一句 what）、`ours`（我们选哪边）、`diff`（�
   内核不生成占位骨架——「待补」会把没读过的东西冒充成方案。
   旧的 `rejections/rejections.yaml`
   逐条转成教训（`what → route`、`ruling → cite`、`revive_if` 照搬），写完删掉旧文件。
-  转出来的条目缺 `retired_plan` 与 `salvaged`，审计报 `lesson.coverage.partial` 提醒人工补。
+  转出来的条目缺 `retired_plan` 与 `salvaged`；`retired_plan` 现在是清退时的方案版本，
+  不再要求与历史上的回退次数对账。
 - `decisions/` 保留只读，不再参与任何门禁。
 
 ## 10 这份架构自己哪里还不好
 
-框架判得了手续，判不了研究。118 条审计规则全是跨文件一致性，没有一条能判一句洞察是不是错的。
+框架判得了手续，判不了研究。117 条审计规则全是跨文件一致性，没有一条能判一句洞察是不是错的。
 这不是缺一条规则，是这一层的能力边界：手续齐不等于研究成立，没有门能判坏想法，
-失效粒度也仍然是全局的（方案升一版，所有 `based_on_plan` 落后的一起过期）。
+失效粒度仍然停在主张层：方案改版要重签 claims 与立题文档，证据的版本只作溯源。
 这三条是已知的，短期做不了，能做的是不要让它假装判了。
 
 短期做不了「判研究」，但可以做一件便宜的事：不要让它假装判了。

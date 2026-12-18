@@ -30,7 +30,7 @@
 2. 心智模型：五个不变量
 3. 运行形态（四个部分、一条命令、permit、写入判定）
 4. 数据契约：项目目录就是状态机
-5. 三个阶段与门禁（合取式十项、失效传播、回退、stalled、一次完整走查）
+5. 三个阶段与门禁（合取式九项、失效传播、回退、stalled、一次完整走查）
 6. 层一：插件装配 `src/index.ts`（提示段、钩子、11 条路由、12 个工具）
 7. 层二：命令层（16 条命令、doctor 修什么）
 8. 层三：策略层（permit、写门禁）
@@ -40,7 +40,7 @@
 12. 层六：写作卡与词表（9 张卡、形状与占比、136 个概念）
 13. 层七：工作台（三个挂载点、五个页签、组件分工）
 14. 层八：工作区、登记与投影
-15. 审计（118 条规则、三条元规则）
+15. 审计（117 条规则、三条元规则）
 16. 验证体系（七层、283 条测试、5 份 fixture）
 17. 文档体系
 18. 关键设计决策（D1–D14）
@@ -104,15 +104,23 @@ permit。裸的 `write`/`edit` 与 shell 写受控面会被 `tools/pre-execute` 
 旧版是七阶段加决策卡，每段还有一次人工批准。删掉它的理由是实测：一个真实项目一个下午
 走完调研到方法，四道中间的闸门每道都让人重读一张新卡，收益抵不过打断。
 
-### 2.4 单一活动方案 ⭐
+### 2.4 单一活动方案与方案修订 ⭐
 
-`plan.md` 是唯一的方案文件，带 `version`。所有下游产物在 frontmatter 或顶层写
-`based_on_plan: <版本号>`。方案升版，下游版本落后的产物就是 `stale`，门禁挡住。
+`plan.md` 是唯一的方案文件，带 `version`，正文只写当前这一条路线：没有历史节、没有备选清单、没有归档区。
+
+方案在任何阶段都能改：在 `frame`、`prove` 或 `present` 的 `/ros-*` 回合里经写通道写 `plan.md`。
+写入通道比较新旧内容（忽略 `version` 与 `as_of`），内容变了就把 `version` 加一并记一条 `plan.amend`；
+内容没变就不写、不升版。阶段不因此移动，`/ros-back` 也不改版本。
+
+其他合同文件在 frontmatter 或顶层写 `based_on_plan: <版本号>`。版本追到主张这一层：
+`literature/survey.md`、`literature/novelty.md`、`comparisons/*.yaml` 与 `claims/claims.yaml`
+落后要按新版重签（内容没变就只改 `based_on_plan`）；`experiments/` 与 `evidence/frozen.yaml`
+保留产生它们时的版本，只作为溯源显示在门禁的 `behind` 里，不重跑、不清退。要引用旧版证据，
+就在当前版本的 claims 里重新声明这条主张。
 
 这条规则让「换了一条路线」有机械后果：旧路线的产物不会因为没人记得而混进新方案。
-回退（`/ros-back`）就是升一版，于是所有下游按定义过期。
-
-`plan.md` 只写当前这一条路线：没有历史节，没有备选清单，没有归档区。
+版本号由内核在写入时管理，模型写进去的版本会被覆盖；账本里 `plan.amend` 的 `to` 比当前
+`version` 大会报 `plan.version.regressed`。
 
 ### 2.5 被放弃的路线只留教训，不留产物 ⭐
 
@@ -195,8 +203,14 @@ permit 只在内存里，插件重启即失效；没人按命令就没有 permit
 2. 解析目标工作区与项目，permit 的项目与目标项目一致。
 3. `normalizeArtifactPath` 规范化路径，内核独有的文件（`project.yaml`、`ledger/`）直接给专门的错误话术。
 4. `assertCanWrite(stage, path)`：路径属于受控面，且属于当前阶段或更早阶段；越阶段返回 403。
-5. `writeArtifact`：读旧内容、校验 schema、跑风格检查、算卡哈希与内容哈希、原子替换、追加账本。
-6. 回执里附三样东西：写作卡的分节检查表、语体块（正文类文件）、词表差；另附 `based_on_plan` 提醒。
+5. `content` 与 `source` 二选一。`source` 可以是路径（绝对、工作区相对、项目相对）、一个 arXiv 编号，
+   一份 PDF、一个目录，或用逗号与换行列出的一列。编号会按「工作区库 → 本项目 → 其他登记项目」的顺序在 `literature/text/` 与
+   `other/files/` 里找（`paper-source.ts` 的 `findPaperFiles`），PDF 由宿主用 `pdftotext` 转成文本
+   （没装 poppler 就明说，不写空文件）。一列或目录会逐篇走第 3、4、6 步：每篇各一条账本记录，
+   已存在且内容相同的跳过，内容不同的不覆盖，一次上限 100 篇。字节不过模型，落点仍由第 3、4 步决定。
+6. `writeArtifact`：读旧内容、校验 schema、跑风格检查、算卡哈希与内容哈希、原子替换、追加账本。
+   `source` 与内容哈希一起进账本，事后能看出这份文件是从哪一份复制来的。
+7. 回执里附三样东西：写作卡的分节检查表、语体块（正文类文件）、词表差；另附 `based_on_plan` 提醒。
 
 任何一步失败都不会落盘，也不会写 `artifact.write`；除第 3 步的权限拒绝会额外写一条 `guard.deny`。
 
@@ -291,6 +305,8 @@ frontmatter 是字段，正文七节。字段与正文的分工是「能判的�
 - 结构与排期：`challenges`、`components`、`timebox`。
 
 可选字段一个：`transfer`，跨领域迁移的七问。
+`version`（≥1 的整数）与 `as_of` 由写入通道维护：新方案从 1 起，内容变了自动加一，
+相同内容重写不升版；模型写进去的版本会被覆盖。
 
 正文七节：缺口、洞察、挑战与组件、反例表、对照、判据与预算、已知风险。
 `cards/frame-plan.yaml` 规定每节问什么、写成什么形状、几条，并给一对坏例好例。
@@ -312,29 +328,29 @@ frontmatter 是字段，正文七节。字段与正文的分工是「能判的�
 | 阶段 | 中文 | 主导技能 | 出口条件（门禁要的） | 人能做的 |
 |---|---|---|---|---|
 | `frame` | 立题 | `ros-frame` | 方案 + 调研 + 查新 + 主张 + 对照 + 两本账，且 `plan.version` 存在 | `/ros-pass`、`/ros-back`、`/ros-rule` |
-| `prove` | 实证 | `ros-prove` | 每个实验的预注册、结果、判决，冻结表，主张状态更新 | 同上 |
-| `present` | 成稿 | `ros-present` | 论文、claims-map、引用、评审与回应、图 | 同上（最后一段只能停） |
+| `prove` | 实证 | `ros-prove` | 每个实验的预注册、结果、判决，冻结表，主张状态更新，claims 按当前方案重签 | 同上 |
+| `present` | 成稿 | `ros-present` | 论文、claims-map、引用、评审与回应、图，claims 按当前方案重签 | 同上（最后一段只能停） |
 
 ![三段各交什么：立题交方案与主张，实证交证据，成稿交论文与评审](img/framework-stage-artifacts.svg)
 
 `src/kernel/capability.ts` 的 `ARTIFACT_OWNERS` 规定每份产物最早由哪一段产出。
 写更早阶段的产物永远允许，写更晚阶段的产物被拒（403，话术里点名当前阶段与目标阶段）。
-门禁另有 `scanOutOfStage`，把越阶段产出的文件列成 `pollution`。
+门禁另有 `scanOutOfStage`，把后续阶段的文件列成 `later`：只作信息，不挡门禁。
+已经提前做好的文件等进到它所属的阶段再处理。
 
 ### 5.2 门禁是一个合取式
 
-![门禁是十项合取：任何一项不真，`/ros-pass` 就被拒](img/framework-gate.svg)
+![门禁是九项合取：任何一项不真，`/ros-pass` 就被拒](img/framework-gate.svg)
 
-`checkStage` 返回的 `pass` 只有十项全真才为真（`src/kernel/stage.ts:366` 起）：
+`checkStage` 返回的 `pass` 只有九项全真才为真：
 
 ```
 pass = 产物齐
     && schema 全过
-    && 无越阶段产物
     && 审计 error 为 0
     && 固定结构完好
     && lifecycle === 'active'
-    && 无阻塞性过期产物
+    && 无待重签的立题文档或主张
     && 对照覆盖所有必答格
     && 未被判 stalled
     && (立题段要求 plan.version !== null)
@@ -345,17 +361,17 @@ pass = 产物齐
 1. **产物齐**。`ARTIFACTS[stage]` 列出每段必须存在的路径或 glob；`experiments/*/prereg.yaml`
    这类按实验计数的条目要求至少一个。缺一个就进 `missing`。
 2. **schema 全过**。每个存在的合同文件按 §4.3 校验；失败进 `schemas` 并带上错误句。
-3. **无越阶段产物**。只检查当前阶段，避免预览别的阶段时误报自己的产物是越界。
-4. **审计 error 为 0**。§15 的 118 条规则产出 error 与 warning，只有 error 挡门禁。
-5. **固定结构完好**。14 个目录加 `other/index.yaml` 都在（`structureReport`）。
-6. **lifecycle 是 active**。接管中的项目要先把 `other/` 完整性检查做完。
-7. **无阻塞性过期**。立题与实证段检查 `based_on_plan`；成稿段不查，
-   因为稿子由评审和对照覆盖来判，缺 LaTeX 版本号不该把交付段锁死。
-8. **对照覆盖**。每段规定几格必答（立题考缺口/方法，成稿考写作/评审等），每格要有
+3. **审计 error 为 0**。§15 的 117 条规则产出 error 与 warning，只有 error 挡门禁。
+4. **固定结构完好**。14 个目录加 `other/index.yaml` 都在（`structureReport`）。
+5. **lifecycle 是 active**。接管中的项目要先把 `other/` 完整性检查做完。
+6. **无待重签的立题文档或主张**。只有四类从方案派生的文档（调研、查新、对照卡、claims）
+   会进 `stale`：`based_on_plan` 缺失或落后就挡所在阶段。`frame` 段四类都查；
+   `prove` 与 `present` 段只查自己必需的 `claims`。证据的版本落后只进 `behind`，不挡门禁。
+7. **对照覆盖**。每段规定几格必答（立题考缺口/方法，成稿考写作/评审等），每格要有
    一张带原文引文的对照卡；只有模型自己的判断不算。
-9. **未 stalled**。同一阶段被回退满 3 次，门禁报 `stalled`，`/ros-next` 只给一个建议：
+8. **未 stalled**。同一阶段被回退满 3 次，门禁报 `stalled`，`/ros-next` 只给一个建议：
    把方向问题说给人。人写一条 `clears_stall: true` 的裁决才解除。
-10. **立题段要有方案版本**。没有 `version` 就没有失效传播，下游无从判断过期。
+9. **立题段要有方案版本**。没有 `version` 就没有失效传播，下游无从判断该不该重签。
 
 门禁只有两个硬后果：`/ros-pass` 被拒，以及 `research_gate` 报告 `pass=false`。
 它不写文件，不改状态，可以在任何时刻重复调用。
@@ -364,23 +380,24 @@ pass = 产物齐
 
 - `plan.md` 的 `version` 是版本源。
 - 其他合同文件在 frontmatter（Markdown）或顶层（YAML）写 `based_on_plan: N`。
-- 门禁比较 `based_on_plan` 与当前版本，落后即 `stale`。
-- 有豁免清单 `STALE_EXEMPT`：无法携带版本的文件（参考文献、图、实验脚本）不算过期。
-- 成稿段不查 stale，理由见 §5.2 第 7 项。
+- 门禁只把四类从方案派生的文档（调研、查新、对照卡、claims）按版本比较，落后即 `stale`（§5.2 第 6 项）。
+- 证据（`experiments/*`、`evidence/frozen.yaml`）与稿子（`paper/*`、`reviews/*`）
+  不按版本判过期；版本更旧的进 `behind`，只作溯源。
+- 方案内容变了，写入通道把版本加一；相同内容重写不升版。阶段移动不升版。
 - 写入时如果正文没有 `based_on_plan`，回执会提醒补一行，并给出当前版本号。
 
-![回退升版之后，下游产物声明的版本落后，成为 stale](img/framework-stale.svg)
+![方案改版之后，立题文档与 claims 要按新版重签；证据保留原版本，回退不升版](img/framework-stale.svg)
 
 ### 5.4 回退
 
-`/ros-back <理由>` 做四件事（`backStage`）：
+`/ros-back <理由>` 做三件事（`backStage`）：
 
 1. 阶段退回上一段，`project.yaml` 更新 `stage` 与 `updated`。
-2. 方案版本加一。所有下游产物按定义过期。
-3. 人给的理由逐字写进裁决账，成为一条约束后续所有版本的裁决。
-4. 账本追加 `stage.back`，带 `from`/`to`/理由。
+2. 人给的理由逐字写进裁决账，成为一条约束后续方案的裁决。
+3. 账本追加 `stage.back`，带 `from`/`to`/理由。
 
-回退不归档、不删文件。要清理旧路线的产物，走 `research_retire`（§9.10）。
+回退不升方案版本、不归档、不删文件。要改方案，在当前阶段直接写 `plan.md`，版本由写入通道加一；
+要清理确定死掉的路线，走 `research_retire`（§9.10）。
 
 ### 5.5 下一步建议
 
@@ -409,18 +426,19 @@ pass = 产物齐
 | 3 | `/ros-frame 调研动作级判别，定方案` | 技能开工，经写通道写。写调研之前必须先落词表，否则 409 | `other/assets/glossary.md`（15–25 个词）、`plan.md`、`literature/survey.md`、`literature/search-log.yaml`、`literature/novelty.md`、`claims/claims.yaml`、`comparisons/*.yaml` |
 | 4 | `/ros-rule 不要拿别人的完整方法当骨干` | 一句话进裁决账 | `rulings/rulings.yaml` |
 | 5 | `/ros-session 记录` | 把这一轮写到 `handoff.md`；它是每段的必交产物 | `handoff.md` |
-| 6 | `/ros-pass` | 门禁十项全过才推进 | `project.yaml` 的 stage 变成 `prove`，账本加 `stage.advance` |
+| 6 | `/ros-pass` | 门禁九项全过才推进 | `project.yaml` 的 stage 变成 `prove`，账本加 `stage.advance` |
 | 7 | `/ros-prove 按方案跑` | 写预注册、跑、判、冻结 | `experiments/e1/prereg.yaml`、`config.yaml`、`run.py`、`run.yaml`、`results.json`、`verdict.md`、`evidence/frozen.yaml` |
 | 8 | `/ros-session 记录` 后 `/ros-pass` | 交接更新到实证段，门禁全过才推进 | `handoff.md`、`project.yaml` 的 stage 变成 `present` |
 | 9 | `/ros-present 写论文` | 大纲、逐节、对照、评审回应、图、编译 | `paper/main.tex`、`claims-map.yaml`、`references.bib`、`venue.yaml`（可选）、`figures/*`、`reviews/r1/*` |
 | 10 | `/ros-session 记录` 后 `/ros-pass` | 交接更新到成稿段；最后一段没有下一段，门禁通过后进入 idle | `handoff.md`、无新阶段 |
 
-中途任何时候都能插入三件事：`/ros-rule` 记一句人的话，`/ros-back <理由>` 回退并升版，
+中途任何时候都能插入这些动作：`/ros-rule` 记一句人的话，`/ros-back <理由>` 回退阶段（不改方案版本），
+`plan.md` 改方案（任何阶段都能写，版本由写入通道加一），
 `/ros-doctor` 体检（只查不改），`/ros-project rebuild` 修骨架并起一回合把内容归位（那一回合用维护权限 `ros-rebuild`，能写三段产物，写后段产物必须带 `rebuilt_from`）。每一步之前都用 `/ros-next` 看清楚现在缺什么。
 
 ---
 
-## 6 层一：插件装配（`src/index.ts`，1,734 行）
+## 6 层一：插件装配（`src/index.ts`，1,902 行）
 
 这个文件是宿主半的入口，只做装配，判定都下沉到内核。按顺序有八块：
 
@@ -493,7 +511,7 @@ order 890。它不是常量字符串而是 provider：每次拼提示时现算�
 | `research_gate` | 读 | 单段门禁明细 |
 | `research_context` | 读 | 内核简报：阶段、门禁、方案版本、裁决、教训、下一步、禁写清单 |
 | `research_skill_start` | 契约 | 开工：记 `skill.start`，返回简报 + 写作卡 + 语体块 + 词表差 |
-| `research_write_artifact` | 契约 | 写一份合同文件（需 permit） |
+| `research_write_artifact` | 契约 | 写一份合同文件（需 permit）；`source` 可从项目外复制已有的全文 |
 | `research_retire` | 契约 | 写教训并删产物（需 permit） |
 | `research_write_figure` | 写 | 写一张图到 `paper/figures/`（需 permit） |
 | `research_run` | 写 | 跑命令并写 `run.yaml` 机器段（需 permit） |
@@ -606,8 +624,8 @@ facts 把 7 个工具算作契约工具：`context`、`skill_start`、`write_art
 `/ros-pass` 是唯一的前进动作，内容就是门禁。它调 `passStage`，失败时把
 `describeGate` 的句子原样打出来，人看到的是「缺什么」而不是「失败」。
 
-`/ros-back` 是唯一的后退动作，理由必填。它调 `backStage`，回执里会说方案升到第几版、
-多少件下游产物因此过期、理由记在裁决账第几条。
+`/ros-back` 是唯一的后退动作，理由必填。它调 `backStage`，只移动阶段、不改方案版本，
+回执会说明这一点，并告诉你理由记在裁决账第几条。改方案走写通道写 `plan.md`，版本自动加一。
 
 `/ros-rule` 把人的一句话逐字写进 `rulings/rulings.yaml`：`quote` 与 `rule` 是同一句，
 `check` 先写 `{kind:'manual', ref:'待补'}`，`scope` 写 `global`，`accident` 留空等人补。
@@ -627,7 +645,7 @@ id 自增 `R-001` 起步。`drop <id> <理由>` 给行加 `dropped:{at,reason}`�
 4. **复活路线。** `revives: [L-002]` 说明某条教训的 `revive_if` 已经成立，`lesson.revived`
    对那条路线不再报；路线可以重新提案。
 
-**优先级与冲突。** 裁决不覆盖内核硬约束：门禁十项、写通道白名单、阶段机、受控面一律不读裁决。
+**优先级与冲突。** 裁决不覆盖内核硬约束：门禁九项、写通道白名单、阶段机、受控面一律不读裁决。
 冲突时框架优先，人能做的显式动作只有两个：`/ros-rule drop` 撤回自己那条，或者
 `/ros-disable` 暂停整个工作区手工改。裁决改的是模型的默认做法与审计的出处要求，
 改不了内核的判定。
@@ -649,7 +667,7 @@ id 自增 `R-001` 起步。`drop <id> <理由>` 给行加 `dropped:{at,reason}`�
 缺账时按模板建空账。
 
 两条命令都不改结论：不补字段内容、不改阶段、不改裁决、不改教训、不删文件。
-doctor 额外报门禁与审计的事实（缺产物、要补字段、核对错误、过期产物、缺对照、
+doctor 额外报门禁与审计的事实（缺产物、要补字段、核对错误、待重签项、旧版证据、缺对照、
 旧卡判过的产物、下一步），这样「哪里坏了」和「怎么修」是两件事，读报告不会改盘。
 
 ### 7.5 命令到技能的映射### 7.5 命令到技能的映射
@@ -734,18 +752,19 @@ frontmatter（Markdown）、YAML 顶层、JSON（`results.json`）。
 `ledger/events.jsonl`，一行一个事件，只追加。字段是 W3C PROV 的子集：
 `ts`、`type`、`actor`（human/ai/kernel）、`project`、`skill`、`agent`、`used`、`generated`、`data`。
 
-九种事件：`skill.start`、`artifact.write`、`stage.advance`、`stage.back`、`ruling.add`、
-`ruling.drop`、`lesson.retire`、`run.execute`、`guard.deny`。
+十种事件：`skill.start`、`artifact.write`、`plan.amend`、`stage.advance`、`stage.back`、
+`ruling.add`、`ruling.drop`、`lesson.retire`、`run.execute`、`guard.deny`。
 
 `appendEvent` 用 `safeAppend`：写入失败不影响主操作，账本是痕迹不是凭据。
-`artifact.write` 记 `{schema, styleWarnings, sha256, cardHash, styleHash}`，
-后三个字段支撑「文件被通道外改过」「用旧卡判过」两类审计。
+`artifact.write` 记 `{schema, styleWarnings, sha256, cardHash, styleHash}`，方案写入还带
+`planVersion` 与 `planBumped`；后三个字段支撑「文件被通道外改过」「用旧卡判过」两类审计。
+`plan.amend` 记 `{from, to}`：写通道把方案的 `version` 往上加一的时候追加一条。
 
 ### 9.7 `stage.ts`：阶段机与门禁
 
-902 行。对外的是 `STAGES`、`checkStage`、`passStage`、`backStage`、`nextAction`，
+924 行。对外的是 `STAGES`、`checkStage`、`passStage`、`backStage`、`nextAction`，
 另有 `readStage`、`stageIntegrity`、`listExperiments`、`scanOutOfStage` 供投影与门禁使用。
-`ARTIFACTS` 表规定每段要什么，`STALE_EXEMPT` 规定哪些文件不参与过期判定，
+`ARTIFACTS` 表规定每段要什么，`STALE_EXEMPT` 规定哪些文件不参与待重签判定，
 `EXPERIMENT_SLOTS` 规定每段至少几个实验。
 
 `stageIntegrity` 交叉核对 `project.yaml` 的 stage 与账本里最后一次 `stage.advance`，
@@ -753,7 +772,7 @@ frontmatter（Markdown）、YAML 顶层、JSON（`results.json`）。
 
 ### 9.8 `audit.ts`：跨文件审计
 
-最大的文件。118 条规则，两种严重度（§15）。
+最大的文件。117 条规则，两种严重度（§15）。
 结构是「按主题分段，每段三到八条 `report(makeIssue(...))`」，没有规则引擎，
 每条规则就是一段带条件的代码。
 
@@ -850,7 +869,8 @@ frontmatter（Markdown）、YAML 顶层、JSON（`results.json`）。
 
 - `digest.ts`：把方案、调研、查新、预注册、论文、评审解析成界面能直接渲染的短字段。
   字段不存在时留空，界面显示「没有」，不显示 0。
-- `context.ts`：技能开工时拿到的简报，二十来行：阶段、门禁、方案版本、缺失、过期、
+- `context.ts`：技能开工时拿到的简报，二十来行：阶段、门禁、方案版本、缺失、待重签、
+  后续阶段材料、旧版证据、
   审计错误、对照覆盖、裁决（最多三条）、教训（最多两条）、可写范围、禁写提示、最近事件。
   它有行预算，因为它每一段长文都要重读一次。
 - `state-cache.ts`：投影缓存。内核写操作 bump 一个 revision，命中即失效；
@@ -971,7 +991,7 @@ manifest 摘要、简报、写作卡、语体块与词表差，正文里重复�
 **第一处：开工注入。** `research_skill_start` 的返回文本由五段拼成。
 
 1. 头部：技能名、版本、kind、stage、要读的参考文档、声明的产物、本段生效的写作卡路径、禁令。
-2. 内核简报：阶段、门禁、方案版本、缺失产物、过期产物、审计错误、对照覆盖、裁决与教训、
+2. 内核简报：阶段、门禁、方案版本、缺失产物、待重签项、后续阶段材料、旧版证据、审计错误、对照覆盖、裁决与教训、
    可写范围、禁写提示、最近事件。
 3. 写作卡全文，由 `renderCard` 渲染成一节一段的可读文本。
 4. 篇幅换算行（只有带占比的卡才有）：读 `paper/venue.yaml`，把「Introduction 8–16%」
@@ -1141,7 +1161,7 @@ manifest 摘要、简报、写作卡、语体块与词表差，正文里重复�
 #### 11.2.6 什么时候算做完
 
 `/ros-next` 报的不是「还缺灵感」，而是门禁的合取式：五份产物与 `handoff.md` 存在且 schema 通过、
-两格对照覆盖、审计 error 为 0、固定结构完好、`plan.version` 非空、没有越阶段产物。
+两格对照覆盖、审计 error 为 0、固定结构完好、`plan.version` 非空、claims 已按当前方案重签。
 通过由人敲 `/ros-pass`。
 
 ### 11.3 prove 段（实证）
@@ -1368,7 +1388,8 @@ pending 或未覆盖的会被 `review.response.pending`、`review.issue.unaddres
 ### 11.6 五根线，每段都用
 
 - **版本线**：`plan.md` 的 `version` → 下游 `based_on_plan`。哪一段写的文件，都要在 frontmatter
-  或顶层写它；不写，回执会提醒，方案升版后它会被判过期。
+  或顶层写它；不写，回执会提醒，就说不清它基于哪一版。方案改版后，立题文档与 claims 要按新版本重签；
+  证据保留产生它时的版本，只作溯源。
 - **账本线**：每次写入都记 `artifact.write`（内容哈希、卡哈希、风格版本），每次运行记
   `run.execute`，每次阶段动作记 `stage.advance`/`stage.back`。账本是过程事实，不是研究结论。
 - **裁决线**：人的一句话进 `rulings/`，随后每一段的规则都追它。追不到来源的规则会被
@@ -1560,7 +1581,7 @@ projects:
 
 ---
 
-## 15 审计：118 条规则
+## 15 审计：117 条规则
 
 ### 15.1 两种严重度
 
@@ -1575,17 +1596,17 @@ projects:
 
 ### 15.2 分组
 
-118 条规则按前缀分 31 组，主要的几组：
+117 条规则按前缀分 31 组，主要的几组：
 
 | 组 | 条数 | 在查什么 | 代表规则 |
 |---|---|---|---|
-| `lesson` | 14 | 教训账的完整性与清退后果 | `lesson.why.missing`、`lesson.revive.missing`、`lesson.revived`、`lesson.legacy` |
+| `lesson` | 12 | 教训账的完整性与清退后果 | `lesson.why.missing`、`lesson.revive.missing`、`lesson.revived`、`lesson.legacy` |
 | `comparison` | 8 | 对照卡锚在真论文上 | `comparison.quote.unverified`、`comparison.targets.missing`、`comparison.stale` |
 | `claim` | 8 | 主张与证据链 | `claim.supported.no_verdict`、`claim.evidence.unresolved`、`claim.support.stale`、`claim.contested` |
 | `vocab` | 7 | 术语登记 | `vocab.coined.bare`、`vocab.glossary.thin`、`vocab.promote` |
 | `review` | 6 | 评审面板与回应覆盖 | `review.rubber_stamp`、`review.issue.unaddressed`、`review.verdict.inconsistent` |
 | `run` | 7 | 运行清单、哈希与种子授权 | `run.missing`、`run.hash_mismatch`、`run.seeds.unauthorized` |
-| `plan` | 5 | 唯一方案的结构与内容 | `plan.version.missing`、`plan.insight.missing`、`plan.explanation.undistinguished` |
+| `plan` | 7 | 唯一方案的结构与内容 | `plan.version.missing`、`plan.version.regressed`、`plan.insight.missing` |
 | `frozen` / `prereg` / `novelty` / `search_log` / `verdict` / `ruling` | 各 3 | 冻结表、预注册、查新、检索记录、判决、裁决 | `frozen.stale`、`prereg.modified`、`verdict.all_uncertain` |
 | `claims_map` | 4 | 主张 → 章节映射 | `claims_map.claim_missing`、`claims_map.section_missing`、`claims_map.figure_missing` |
 | `doc` | 8 | 写作卡的结构与形状（由卡片参数化） | `doc.section.unknown`、`doc.section.empty`、`doc.section.share` |
@@ -1596,7 +1617,7 @@ projects:
 
 `scripts/facts.mjs` 从编译产物里数规则 id，`scripts/audit-demo.mjs` 逐个演示七类缺陷。
 风格脚本产出的 `style.no_connective` 等 11 条风格规则也会以 warning 出现在审计里；
-它们计入前面的 11 条风格规则，不在这 118 条里。
+它们计入前面的 11 条风格规则，不在这 117 条里。
 
 ### 15.3 三条元规则
 
@@ -1625,7 +1646,7 @@ projects:
 
 | 层 | 命令 | 规模 | 证明什么 |
 |---|---|---|---|
-| 单元测试 | `pnpm test` | 283 条，23 个文件 | 内核、工具、命令、界面投影的行为 |
+| 单元测试 | `pnpm test` | 291 条，24 个文件 | 内核、工具、命令、界面投影的行为 |
 | 技能 eval | `node scripts/skill-eval.mjs` | 57 条检查 | 技能清单合法、技能行为可复现、反例被拒 |
 | 审计演示 | `node scripts/audit-demo.mjs` | 7 类缺陷 | 每条规则真的会报，修好后回到 0 error |
 | 验收 v5 | `node scripts/acceptance-v5.mjs` | 10 步 | 单入口写通道、命令、视图态 |
@@ -1642,10 +1663,11 @@ projects:
 
 | 文件 | 条数 | 覆盖 |
 |---|---|---|
-| `audit.test.mjs` | 38 | 每条主要规则的正例与反例 |
+| `audit.test.mjs` | 39 | 每条主要规则的正例与反例 |
 | `constraints.test.mjs` | 40 | schema 约束、供给检查、教训与预注册字段 |
-| `tools.test.mjs` | 44 | 12 个工具、命令、`research_run` 端到端、doctor 漂移、改名与重建 |
+| `tools.test.mjs` | 46 | 12 个工具、命令、`research_run` 端到端、doctor 漂移、改名与重建 |
 | `kernel.test.mjs` | 26 | 门禁合取、回退、失效传播、清退、stalled |
+| `plan-amend.test.mjs` | 5 | 任何阶段改方案、版本由写入通道管、证据保留原版本 |
 | `cards.test.mjs` | 20 | 卡解析、形状与条数、论文的别名与占比 |
 | `core.test.mjs` | 13 | 接管、注册表、投影 |
 | `style.test.mjs` | 13 | 风格规则 |
@@ -1672,7 +1694,7 @@ projects:
 ### 16.3 fixture
 
 `evals/fixtures/` 五份，每份都是一个能过自己门禁的完整项目：
-`frame-empty`（空项目，验收起点）、`frame-ready`（立题齐全）、`frame-stale`（回退后过期）、
+`frame-empty`（空项目，验收起点）、`frame-ready`（立题齐全）、`frame-stale`（方案改版后待重签）、
 `prove-ready`（证据齐全）、`present-ready`（成稿齐全）。
 
 三个演示项目由 `scripts/demo-projects.mjs` 从 fixture 生成，所以演示不会与 fixture 漂移。
@@ -1723,9 +1745,10 @@ projects:
 ### D4 单一活动方案，靠版本号传播失效
 
 背景：多方案并存时，下游产物分不清自己在支撑哪一条。
-选择：`plan.md` 带版本，下游 `based_on_plan` 落后即过期；回退即升版。
+选择：`plan.md` 带版本，任何阶段都能写，内容变了写入通道就加一；版本只追到 claims；
+证据保留产生它时的版本。回退只移动阶段，不改版本。
 替代：按文件时间戳判断新旧（时间戳会因复制、checkout 而说谎）。
-代价：每份产物要记得写 `based_on_plan`；忘了会先报过期再补。
+代价：从方案派生的文档要按新版重签；证据的版本只是溯源，不再替你判断它是否还支撑当前主张。
 
 ### D5 清退即删除
 
@@ -1781,7 +1804,7 @@ projects:
 
 背景：同一阶段被回退三次时，缺的通常不是文件。
 选择：门禁报 `stalled`，`/ros-next` 只给「把方向说给人」，人写 `clears_stall` 裁决才继续。
-替代：无限回退（每次回退都让下游过期，成本由整条链承担）。
+替代：无限回退（回退不再让下游过期，但方向没定的反复仍然没有代价约束）。
 代价：三次这个数没有实验依据，是经验阈值；计数保留，解除后不重置。
 
 ### D13 记账内容哈希与卡哈希
@@ -1833,7 +1856,7 @@ projects:
 4. `src/kernel/stage.ts` 的 `ARTIFACTS` 加进某段的必交清单。
 5. `src/kernel/write.ts` 的 `WRITABLE` 加白名单（否则写通道拒绝）。
 6. 若它在某段之后必交，`stage.ts` 的 `EXPERIMENT_SLOTS` 之类无需改；
-   过期判定看 `based_on_plan` 是否可携带，必要时加进 `STALE_EXEMPT`。
+   待重签判定看它是否属于从方案派生的文档，必要时看 `based_on_plan` 是否可携带并加进 `STALE_EXEMPT`。
 7. 测试：`test/constraints.test.mjs` 加 schema 正反例，`test/kernel.test.mjs` 加门禁用例。
 
 ### 19.3 加一个工具
@@ -1899,8 +1922,9 @@ projects:
 | 409「先写 other/assets/glossary.md」 | 写调研之前没有词表 | 先写词表，再写 `literature/survey.md` |
 | 409「quote 是人的原话，模型不能改」 | 试图改裁决的原话 | 只补 `accident`；原话要改请人重新说一遍 |
 | `/ros-pass` 被拒，输出里一串「缺少…/schema 不通过…」 | 门禁合取式有一项不真 | 按 `describeGate` 的句子逐项补；`/ros-doctor` 给的是同一份事实 |
-| 门禁报 `stale` | 产物 `based_on_plan` 落后于方案版本 | 按当前版本重写这份产物，或补一行 `based_on_plan` |
-| 门禁报 `pollution` | 当前阶段写入了后续阶段的文件 | 删掉越阶段文件（或用 `research_retire`），别指望它被忽略 |
+| 门禁报 `stale` | 立题文档或 claims 的 `based_on_plan` 落后于方案版本 | 按当前版本重签；内容没变就只补一行 `based_on_plan` |
+| 门禁报 `later` 里有文件 | 后续阶段的材料提前写好了 | 不用管：它不挡本段，等进到那个阶段再处理 |
+| `behind` 里有证据 | 证据是在旧版方案下做的 | 只作溯源；要引用就在 claims 里按当前版本重新声明，不用重跑或清退 |
 | 门禁报 `stalled` | 同一阶段被回退 ≥3 次 | 停下来，把方向问题说给人；人写 `clears_stall: true` 的裁决才继续 |
 | `/ros-doctor` 说「规则变过」 | 产物是用旧版写作卡判的 | 按新卡重读，决定是否重写 |
 | 门禁缺 `handoff.md` 或审计报 `handoff.stale` | 交接是每段必交产物；缺失、格式不对或落后都挡门禁 | 收工前敲 `/ros-session` 记录一份；新会话开工先读它 |
@@ -1908,7 +1932,7 @@ projects:
 | 项目 id 起得不对（例如拿会场名当了项目名） | id 是登记表、`project.yaml`、各合同文件共享的键 | `/ros-project rename <旧id> <新id> [标题]`，目录要跟着改名再 `/ros-project move` |
 | `rename` 回执说「仍提到旧名的文件」 | 正文与清单描述里的旧名不自动改 | 逐个读：是项目名就改，是会场/文献名就留着 |
 | 接管后界面显示「接管中」，门禁一直 blocked | `lifecycle` 还是 `adopting`：`check.json` 里 `pass` 为假 | 按回执列出没归处的文件补 `other/index.yaml`，再 `/ros-project rebuild <id>` |
-| `rebuild` 报「越段产物」 | 旧项目把后续阶段的文件放在当前阶段（例如 frame 段已有 `experiments/*/prereg.yaml`） | 这是门禁的真实含义，不是迁移失败：清退或等阶段推进；`rebuild` 不替你删 |
+| `rebuild` 报「后续阶段的产物已经在」 | 旧项目把后续阶段的文件放在当前阶段（例如 frame 段已有 `experiments/*/prereg.yaml`） | 这只是清单，不挡门禁；留在原地等阶段推进，`rebuild` 不替你删 |
 | `rebuild` 之后审计报 `prose.placeholder` | `plan.md` 骨架里写着「待补：…」，这是迁移留的待办，不是坏文件 | 用 `/ros-frame` 把那一节补实；占位符写完就消失，别把「待补」留在结论文件里 |
 | 审计报 `artifact.hash.drift` | 文件在写通道之外被改过，账本与内容对不上 | 用 `research_write_artifact` 重新走通道写一遍；只手工改文件不会让这条消失，门禁会挡住 |
 | 审计报 `run.hash_mismatch` 类错误 | 运行清单声明的输入输出哈希与磁盘不符 | 用 `research_run` 重跑，或先跑 `scripts/refresh-fixture-hashes.mjs`（仅 fixture） |
@@ -1954,7 +1978,7 @@ projects:
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `src/index.ts` | 1,807 | 插件装配：设置解析、技能目录、提示段、命令包装、门禁钩子、permit 钩子、11 条路由、12 个工具 |
+| `src/index.ts` | 1,903 | 插件装配：设置解析、技能目录、提示段、命令包装、门禁钩子、permit 钩子、11 条路由、12 个工具 |
 | `src/state.ts` | 507 | 只读投影 `collectState`，界面与工具共用 |
 | `src/adoption.ts` | 1,002 | 骨架、接管、`other/` 清单与上限、接管检查 |
 | `src/registry.ts` | 460 | 工作区项目注册表，含旧路径迁移、删除与搬迁语义 |
@@ -1964,7 +1988,7 @@ projects:
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `src/commands/index.ts` | 1,900 | 16 条命令（`/ros-project` 六个 verb）、指令文本、doctor 迁移、ruling 转录 |
+| `src/commands/index.ts` | 1,899 | 16 条命令（`/ros-project` 六个 verb）、指令文本、doctor 迁移、ruling 转录 |
 | `src/policy/active.ts` | 130 | permit 表与生命周期 |
 | `src/policy/gate.ts` | 451 | `tools/pre-execute` 判定：文件、shell、工作区元数据 |
 
@@ -1974,19 +1998,19 @@ projects:
 |---|---|---|
 | `src/kernel/audit.ts` | 2,575 | 跨文件审计规则（`makeIssue` 计 108 条不同 code） |
 | `src/kernel/schemas.ts` | 1,192 | 19 份合同文件的校验 |
-| `src/kernel/stage.ts` | 909 | 三段阶段机、门禁、推进与回退、下一步 |
+| `src/kernel/stage.ts` | 925 | 三段阶段机、门禁、推进与回退、下一步 |
 | `src/kernel/records.ts` | 516 | 三本账与对照卡的读写 |
 | `src/kernel/cards.ts` | 681 | 写作卡加载、形状核对、写后回执 |
 | `src/kernel/venue.ts` | 78 | 读 `paper/venue.yaml` 的篇幅约束 |
 | `src/kernel/digest.ts` | 623 | 把合同文件解析成界面字段 |
-| `src/kernel/context.ts` | 274 | 技能开工简报，含交接摘要与行预算 |
+| `src/kernel/context.ts` | 282 | 技能开工简报，含交接摘要与行预算 |
 | `src/kernel/handoff.ts` | 193 | 读写会话交接、数它落后了多少、渲染简报四行 |
 | `src/kernel/identity.ts` | 235 | 改名：重写 `project.yaml` 与各文件的 `project:` 字段，只报正文里的旧名 |
-| `src/kernel/retire.ts` | 407 | 清退：校验、写教训、标冻结、删产物 |
+| `src/kernel/retire.ts` | 385 | 清退：校验、写教训、标冻结、删产物 |
 | `src/kernel/ledger.ts` | 134 | 过程账本，九种事件 |
 | `src/kernel/style.ts` | 489 | 11 条风格规则 |
 | `src/kernel/lexicon.ts` | 349 | 词表三层与术语检查 |
-| `src/kernel/write.ts` | 406 | 受控写入：白名单、前置、schema、原话保护、记账 |
+| `src/kernel/write.ts` | 562 | 受控写入：白名单、前置、schema、原话保护、记账 |
 | `src/kernel/bibtex.ts` | 263 | 宽容的 BibTeX 读取 |
 | `src/kernel/run-exec.ts` | 215 | 起子进程、写机器段 |
 | `src/kernel/surface.ts` | 208 | 受控面与内核自有面的唯一清单 |
@@ -2005,13 +2029,13 @@ projects:
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `src/client/Panel.tsx` | 1,360 | 展开的工作台：五个页签、阶段视图、文件预览 |
-| `src/client/styles.ts` | 2,003 | 手写样式，跟随 DSH 主题变量；含对话里的命令卡片 |
+| `src/client/Panel.tsx` | 1,366 | 展开的工作台：五个页签、阶段视图、文件预览 |
+| `src/client/styles.ts` | 2,004 | 手写样式，跟随 DSH 主题变量；含对话里的命令卡片 |
 | `src/client/story.tsx` | 882 | 内容层：把 digest 画成句子与数字 |
-| `src/client/Dashboard.tsx` | 649 | 面板外壳与小组件（方案、裁决、教训、对照、证据树、指标、审计、阶段清单） |
+| `src/client/Dashboard.tsx` | 650 | 面板外壳与小组件（方案、裁决、教训、对照、证据树、指标、审计、阶段清单） |
 | `src/client/Dock.tsx` | 638 | 侧栏式窄面板 |
-| `src/client/types.ts` | 614 | 与宿主投影逐字段对应的类型 |
-| `src/client/labels.ts` | 454 | 中文标签与语气的唯一来源 |
+| `src/client/types.ts` | 617 | 与宿主投影逐字段对应的类型 |
+| `src/client/labels.ts` | 464 | 中文标签与语气的唯一来源 |
 | `src/client/OtherView.tsx` | 383 | `other/` 桶的浏览 |
 | `src/client/ProjectTab.tsx` | 296 | 项目切换与状态 |
 | `src/client/charts.tsx` | 262 | 三个纯 SVG 图 |
@@ -2050,10 +2074,10 @@ projects:
 
 | 文件 | 条数 | 覆盖 |
 |---|---|---|
-| `test/audit.test.mjs` | 1,446 | 审计规则 |
+| `test/audit.test.mjs` | 1,456 | 审计规则 |
 | `test/constraints.test.mjs` | 1,155 | schema 与供给约束 |
-| `test/tools.test.mjs` | 2,199 | 工具与命令 |
-| `test/kernel.test.mjs` | 729 | 门禁、回退、清退、stalled |
+| `test/tools.test.mjs` | 2,368 | 工具与命令 |
+| `test/kernel.test.mjs` | 728 | 门禁、回退、清退、stalled |
 | `test/cards.test.mjs` | 381 | 写作卡 |
 | `test/handoff.test.mjs` | 184 | 会话交接 |
 | `test/core.test.mjs` | 371 | 接管、注册表、投影、提示段预算 |
@@ -2062,7 +2086,7 @@ projects:
 | `test/active.test.mjs` | 98 | permit |
 | `test/lexicon.test.mjs` | 318 | 词表 |
 | `test/surface.test.mjs` | 156 | 受控面 |
-| `test/dashboard.test.mjs` | 208 | 投影字段 |
+| `test/dashboard.test.mjs` | 213 | 投影字段 |
 | `test/gate-adversarial.test.mjs` | 141 | 对抗路径 |
 | `test/absorbed.test.mjs` | 102 | arXiv、图、LaTeX |
 | `test/skills-count.test.mjs` | 200 | 技能上限 |
@@ -2098,12 +2122,13 @@ projects:
 | permit | 一次命令打开的写许可，绑定到一个回合 |
 | 武装 | 命令处理器写了 permit，但还没绑定回合 |
 | 回合 | agent 的一次完整运行；permit 的生命周期单位 |
-| 门禁 | `checkStage` 的十项合取，判手续是否齐全 |
+| 门禁 | `checkStage` 的九项合取，判手续是否齐全 |
 | 手续齐全 | 门禁通过，只表示材料齐、互相对得上 |
 | 方案版本 | `plan.md` 的 `version`，失效传播的源头 |
 | `based_on_plan` | 下游产物声明的方案版本 |
-| 过期（stale） | 产物声明的版本落后于当前方案 |
-| 越阶段产物（pollution） | 当前阶段产出的、属于后续阶段的文件 |
+| 待重签（stale） | 立题文档或 claims 声明的版本落后于当前方案 |
+| 后续阶段材料（later） | 已经提前写好、留给后续阶段的文件；不挡当前门禁 |
+| 旧版证据（behind） | 在旧版方案下产生的证据；只作溯源 |
 | 裁决（ruling） | 人说的一句话，逐字记录，带检查方式 |
 | 教训（lesson） | 一条被放弃路线的五个字段摘要 |
 | 清退（retire） | 写教训、搬碎片、删产物的内核操作 |

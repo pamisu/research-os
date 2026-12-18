@@ -258,7 +258,7 @@ await check('frame-empty is a blocked starting point, not a pre-solved project',
   assert.ok(gate.missing.includes('plan.md'), 'missing 里要有 plan.md')
   assert.ok(gate.missing.includes('literature/survey.md'))
   assert.deepEqual(gate.stale, [])
-  assert.equal(gate.pollution.length, 0)
+  assert.equal(gate.later.length, 0)
   return `blocked; missing ${String(gate.missing.length)} artifacts`
 })
 
@@ -516,28 +516,27 @@ await check('backStage refuses to move forward', async () => {
   }
 })
 
-await check('backStage bumps the plan, transcribes the reason as a ruling, and leaves the debris to go stale', async () => {
+await check('backStage moves the stage only, transcribes the reason as a ruling, and leaves the plan alone', async () => {
   const { root, cleanup } = await fixture('prove-ready')
   try {
     const reason = '护栏只记忆不判对象，先把判定对象改对'
     const back = await backStage(root, { project: 'prove-ready', reason, actor: 'human' })
     assert.equal(back.from, 'prove')
     assert.equal(back.to, 'frame')
-    assert.equal(back.planVersion, 2)
     assert.equal(await readStage(root), 'frame')
     const plan = await readFile(join(root, 'plan.md'), 'utf8')
-    assert.ok(plan.startsWith('---\nversion: 2'), 'plan 版本要 +1')
+    assert.ok(plan.startsWith('---\nversion: 1'), '回退不改方案版本')
     // 人的原话进裁决账，逐字，且标明来源是回退。
     const rulings = await readRulings(root)
     assert.ok(rulings.rulings.some((ruling) => ruling.quote === reason), '人类理由要逐字进裁决账')
-    // 旧产物不删也不打标签：文件原样，靠 based_on_plan 过期挡门禁。
+    // 旧产物不删也不打标签：回退不是改方案，所以没有产物因为回退变成待重签。
     const verdict = splitFrontmatter(await readFile(join(root, 'experiments/e1/verdict.md'), 'utf8')).data
     assert.equal(verdict.verdict, 'support', '旧判决不能因为回退被改掉')
     assert.equal('archived_at' in verdict, false, '不再有归档标记：过期是期限，不是标签')
     const gate = await gateOf(root, 'frame')
-    assert.equal(gate.pass, false, '回退后下游全部 stale，立题段不能直接通过')
-    assert.ok(gate.stale.length >= 5, `下游应全部 stale，实际 ${String(gate.stale.length)} 条`)
-    return `prove → frame, plan v${String(back.planVersion)}, ${String(gate.stale.length)} artifacts stale, nothing archived`
+    assert.deepEqual(gate.stale, [], '回退没有改方案，不应有立题文档或主张待重签')
+    assert.ok(gate.later.includes('experiments/e1/prereg.yaml'), '旧实验列在 later 里即可')
+    return `prove → frame, plan v${String(gate.plan.version)}, nothing stale, evidence waits in later`
   } finally {
     await cleanup()
   }
@@ -719,17 +718,18 @@ await check('stage capability refuses a later stage artifact', async () => {
   return 'later-stage writes refused; earlier artifacts stay rewritable; decisions/ gone'
 })
 
-await check('out-of-stage artifacts block the frame gate as pollution', async () => {
+await check('later-stage artifacts are listed, not blocking, and not deleted', async () => {
   const { root, cleanup } = await fixture('frame-ready')
   try {
     const clean = await gateOf(root, 'frame')
     assert.equal(clean.pass, true)
-    assert.equal(clean.pollution.length, 0)
+    assert.equal(clean.later.length, 0)
     await writeFile(join(root, 'paper/main.tex'), '\\documentclass{article}\\begin{document}stray\\end{document}\n')
-    const dirty = await gateOf(root, 'frame')
-    assert.deepEqual(dirty.pollution, ['paper/main.tex'])
-    assert.equal(dirty.pass, false)
-    return 'stray paper/main.tex flagged, gate closed'
+    const withLater = await gateOf(root, 'frame')
+    assert.deepEqual(withLater.later, ['paper/main.tex'])
+    assert.equal(withLater.pass, true)
+    assert.equal(existsSync(join(root, 'paper/main.tex')), true)
+    return 'paper/main.tex listed in later, gate stays open'
   } finally {
     await cleanup()
   }

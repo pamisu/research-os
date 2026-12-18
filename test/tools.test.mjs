@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -1119,7 +1120,7 @@ test('commands alone open the channel, and the instruction names the permit and 
       project: { id: 'p', root: 'projects/p', title: 'P', stage: 'frame', lifecycle: 'active' },
       gate: {
         label: '立题', pass: false, required: ['plan.md'], missing: [],
-        schemas: [], pollution: [], warnings: [], stale: [],
+        schemas: [], later: [], behind: [], warnings: [], stale: [],
         audit: { errors: [], warnings: [] }, structure: { ok: true, groups: [] }, lifecycle: 'active',
       },
       next: { kind: 'artifact', label: '补齐产物', detail: '', stage: 'frame', skill: 'ros-frame' },
@@ -1476,6 +1477,166 @@ test('/ros-use switches the project a command acts on, and a permit does not fol
   }
 })
 
+test('source copies a full text from outside the project without carrying it through the model', async () => {
+  const { ws, root } = await workspace()
+  try {
+    const host = mockHost(ws)
+    apply(host.ctx, {})
+    resetPermits()
+    const { writeSelection } = await import('../lib/types/kernel/context.js')
+    await writeSelection(ws, 'p')
+
+    // A shared library sits outside every project root, so filling it needs no
+    // permit: only the copy into literature/text/ goes through the channel.
+    const paper = '本文报告表 3：逃逸率 46%（分母 150 次运行），动作级拦下 88%。\n'
+    await mkdir(join(ws, 'litlib', 'text'), { recursive: true })
+    await writeFile(join(ws, 'litlib', 'text', '2609.30217.txt'), paper, 'utf8')
+    await writeFile(join(ws, 'litlib', 'not-text.bin'), Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0x01]))
+
+    const armed = await invoke(host, 'ros-frame', '把这篇全文放进项目')
+    await armed.result
+    const call = async (args) => host.tools.get('research_write_artifact').execute(args, {})
+
+    // content and source are alternatives, never both.
+    const both = await call({
+      path: 'literature/text/2609.30217.txt',
+      content: paper,
+      source: 'litlib/text/2609.30217.txt',
+      skill: 'ros-frame',
+    })
+    assert.match(both.text, /必须且只能给一个/)
+    // A missing source names the path instead of writing an empty file.
+    const missing = await call({ path: 'literature/text/2609.30217.txt', source: 'litlib/text/nope.txt', skill: 'ros-frame' })
+    assert.match(missing.text, /source 不存在/)
+    // A binary source is refused: quote checks cannot read it.
+    const binary = await call({ path: 'literature/text/not-text.txt', source: 'litlib/not-text.bin', skill: 'ros-frame' })
+    assert.match(binary.text, /不是文本文件/)
+
+    const copied = await call({ path: 'literature/text/2609.30217.txt', source: 'litlib/text/2609.30217.txt', skill: 'ros-frame' })
+    assert.match(copied.text, /^wrote literature\/text\/2609\.30217\.txt/)
+    assert.match(copied.text, /source: litlib\/text\/2609\.30217\.txt/)
+    assert.equal(await readFile(join(root, 'literature', 'text', '2609.30217.txt'), 'utf8'), paper)
+
+    // A source named relative to the project works too: a reader who says "the
+    // text in other/files" means the project's own folder, not the workspace.
+    const secondPaper = '表 2：良性任务完成率 24/32。\n'
+    await mkdir(join(root, 'other', 'files'), { recursive: true })
+    await writeFile(join(root, 'other', 'files', '2609.28915.txt'), secondPaper, 'utf8')
+    const local = await call({ path: 'literature/text/2609.28915.txt', source: 'other/files/2609.28915.txt', skill: 'ros-frame' })
+    assert.match(local.text, /^wrote literature\/text\/2609\.28915\.txt/)
+    assert.equal(await readFile(join(root, 'literature', 'text', '2609.28915.txt'), 'utf8'), secondPaper)
+
+    const events = (await readFile(join(root, 'ledger', 'events.jsonl'), 'utf8'))
+      .trim().split('\n').map((line) => JSON.parse(line))
+    const event = events.find((item) => item.type === 'artifact.write'
+      && Array.isArray(item.generated)
+      && item.generated.includes('literature/text/2609.30217.txt'))
+    assert.equal(event.data.source, 'litlib/text/2609.30217.txt')
+    assert.match(event.data.sha256, /^[a-f0-9]{64}$/)
+  } finally {
+    await rm(ws, { recursive: true, force: true })
+  }
+})
+
+/** A one-page PDF with one sentence: enough for pdftotext, no dependency. */
+function minimalPdf(sentence) {
+  const text = `BT /F1 12 Tf 72 720 Td (${sentence}) Tj ET`
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ]
+  let out = '%PDF-1.4\n'
+  const offsets = []
+  objects.forEach((body, index) => {
+    offsets.push(out.length)
+    out += `${index + 1} 0 obj\n${body}\nendobj\n`
+  })
+  const xref = out.length
+  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+  for (const offset of offsets) out += `${String(offset).padStart(10, '0')} 00000 n \n`
+  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
+  return Buffer.from(out, 'latin1')
+}
+
+test('source takes an arXiv id or a PDF: another project\'s paper lands here, converted by the host', async () => {
+  const hasPdftotext = spawnSync('pdftotext', ['-v']).status === 0
+  const { ws, root } = await workspace()
+  try {
+    const other = join(ws, 'projects', 'q')
+    await mkdir(other, { recursive: true })
+    await applyProject(ws, { id: 'q', root: 'projects/q', title: 'Q', lifecycle: 'active' })
+    await writeFile(join(ws, '.research-os', 'registry.yaml'), [
+      'version: 1',
+      'projects:',
+      '  - id: p',
+      '    root: projects/p',
+      '    title: P',
+      '    lifecycle: active',
+      '  - id: q',
+      '    root: projects/q',
+      '    title: Q',
+      '    lifecycle: active',
+      '',
+    ].join('\n'))
+    await mkdir(join(other, 'literature', 'text'), { recursive: true })
+    await writeFile(join(other, 'literature', 'text', '2609.11111.txt'), 'Q 项目的全文：表 5，分母 32。\n', 'utf8')
+    await writeFile(join(other, 'literature', 'text', '2609.22222.txt'), 'Q 项目的第二篇：表 2。\n', 'utf8')
+
+    const host = mockHost(ws)
+    apply(host.ctx, {})
+    resetPermits()
+    const { writeSelection } = await import('../lib/types/kernel/context.js')
+    await writeSelection(ws, 'p')
+    const armed = await invoke(host, 'ros-frame', '把 Q 项目那篇共享过来')
+    await armed.result
+    const call = async (args) => host.tools.get('research_write_artifact').execute(args, {})
+
+    // Just the id: found in the other project, copied here without a path.
+    const byId = await call({ path: 'literature/text/2609.11111.txt', source: '2609.11111', skill: 'ros-frame' })
+    assert.match(byId.text, /^wrote literature\/text\/2609\.11111\.txt/)
+    assert.match(byId.text, /source: projects\/q\/literature\/text\/2609\.11111\.txt/)
+    assert.equal(
+      await readFile(join(root, 'literature', 'text', '2609.11111.txt'), 'utf8'),
+      'Q 项目的全文：表 5，分母 32。\n',
+    )
+
+    // A PDF is accepted as-is; the host turns it into the text the audit reads.
+    if (hasPdftotext) {
+      await mkdir(join(ws, 'litlib'), { recursive: true })
+      await writeFile(join(ws, 'litlib', '2609.33333.pdf'), minimalPdf('Escape rate 46 percent on 150 runs.'))
+      const fromPdf = await call({ path: 'literature/text/2609.33333.txt', source: '2609.33333.pdf', skill: 'ros-frame' })
+      assert.match(fromPdf.text, /PDF 转成的文本/)
+      const text = await readFile(join(root, 'literature', 'text', '2609.33333.txt'), 'utf8')
+      assert.match(text, /Escape rate 46 percent on 150 runs\./)
+    }
+
+    // A whole directory in one call: each paper still gets its own file.
+    await mkdir(join(ws, 'lib-batch'), { recursive: true })
+    await writeFile(join(ws, 'lib-batch', '2609.55555.txt'), '批一。\n', 'utf8')
+    await writeFile(join(ws, 'lib-batch', '2609.66666.txt'), '批二。\n', 'utf8')
+    const byDir = await call({ path: 'literature/text', source: 'lib-batch', skill: 'ros-frame' })
+    assert.match(byDir.text, /^copied 2 篇到 literature\/text\//)
+    assert.equal(
+      await readFile(join(root, 'literature', 'text', '2609.66666.txt'), 'utf8'),
+      '批二。\n',
+    )
+    // Asking again is honest about doing nothing, not an error.
+    const again = await call({ path: 'literature/text', source: 'lib-batch', skill: 'ros-frame' })
+    assert.match(again.text, /已经在 literature\/text\/ 了/)
+
+    // A list works the same way, and only the listed papers come over.
+    await writeFile(join(other, 'literature', 'text', '2609.44444.txt'), 'Q 项目的第三篇。\n', 'utf8')
+    const byList = await call({ path: 'literature/text', source: '2609.44444、2609.11111', skill: 'ros-frame' })
+    assert.match(byList.text, /^copied 1 篇到 literature\/text\//)
+    assert.equal(await readFile(join(root, 'literature', 'text', '2609.44444.txt'), 'utf8'), 'Q 项目的第三篇。\n')
+  } finally {
+    await rm(ws, { recursive: true, force: true })
+  }
+})
+
 test('research_retire records the lesson, then deletes: the only sanctioned way to remove evidence', async () => {
   const { ws, root } = await workspace()
   try {
@@ -1485,12 +1646,20 @@ test('research_retire records the lesson, then deletes: the only sanctioned way 
     await passingFrame(root)
     const passFrame = await invoke(host, 'ros-pass', '')
     await passFrame.result
-    // Roll back so the frame artifacts stop being current: that is the state in
-    // which retiring is legal.
+    // Roll back, then revise the plan: a rollback no longer invalidates the
+    // artifacts, so the plan revision is what makes the old route retirable.
     const back = await invoke(host, 'ros-back', '这条路线走不通，换一条')
     await back.result
     const armed = await invoke(host, 'ros-frame', '把走不通的那条路线清退')
     await armed.result
+    const beforePlan = await readFile(join(root, 'plan.md'), 'utf8')
+    const revisedPlan = beforePlan.replace('claim: 把拒绝记成对象级效果', 'claim: 改版后把拒绝记成对象级效果')
+    const amended = await host.tools.get('research_write_artifact').execute({
+      path: 'plan.md',
+      content: revisedPlan,
+      skill: 'ros-frame',
+    }, {})
+    assert.match(amended.text, /plan: v1 → v2/)
 
     const lesson = {
       route: '把监控器历史窗口从 40 条加到 400 条',
@@ -1524,7 +1693,7 @@ test('research_retire records the lesson, then deletes: the only sanctioned way 
     const ledger = load(await readFile(join(root, 'lessons/lessons.yaml'), 'utf8'))
     assert.equal(ledger.lessons.length, 1)
     assert.equal(ledger.lessons[0].cite, 'plan.md')
-    assert.equal(ledger.lessons[0].retired_plan, 1)
+    assert.equal(ledger.lessons[0].retired_plan, 2)
     assert.equal(ledger.lessons[0].salvaged[0].to, 'other/notes.md')
     // 3. The tool needs the armed skill like every other contract tool.
     resetPermits()
@@ -1704,13 +1873,13 @@ test('/ros-pass passes a green frame gate, and /ros-back rolls it back with the 
     const backText = (await back.result).text
     assert.equal((await back.result).kind, 'success', backText)
     assert.match(backText, /实证 → 立题（回退）/)
-    assert.match(backText, /方案升到 v2/)
+    assert.match(backText, /方案版本没有变/)
     assert.equal(await readStage(root), 'frame')
-    // The plan version goes up and the reason is kept verbatim, as a ruling.
-    // Nothing is archived: the abandoned route's files now block the next gate
-    // until they are rewritten or retired.
+    // A rollback moves the stage only: the plan version stays and the reason is
+    // kept verbatim as a ruling. Old evidence stays on disk and waits for its
+    // own stage instead of blocking the frame gate.
     const plan = await readFile(join(root, 'plan.md'), 'utf8')
-    assert.match(plan, /version: 2/)
+    assert.match(plan, /version: 1/)
     const rulings = await readFile(join(root, 'rulings/rulings.yaml'), 'utf8')
     assert.match(rulings, new RegExp(reason))
     assert.equal(/archived/.test(rulings), false)
@@ -1899,7 +2068,7 @@ test('/ros-project rebuild repairs structure and hands the content to a reading 
     assert.match(instruction, /route-card\.md/)
     assert.match(instruction, /method\/：1 个文件/)
     assert.match(instruction, /experiments\/e1\/prereg\.yaml/)
-    assert.match(instruction, /越段产物/)
+    assert.match(instruction, /后续阶段的产物已经在/)
     assert.match(instruction, /plan\.md 七节/)
     assert.doesNotMatch(instruction, /待补/, 'the brief must not carry placeholder prose')
   } finally {
@@ -1911,7 +2080,7 @@ test('/ros-project rebuild repairs structure and hands the content to a reading 
 test('/ros-project rebuild briefs each stage in that stage\'s own artifacts', async () => {
   for (const [stage, expect] of [
     ['prove', [/prereg\.yaml、results\.json、verdict\.md/, /status: draft/, /evidence\/frozen\.yaml/, /run\.yaml/]],
-    ['present', [/paper\/main\.tex/, /claims-map\.yaml/, /reviews\/<rN>\/review\.md/, /只有门禁报错时才动/]],
+    ['present', [/paper\/main\.tex/, /claims-map\.yaml/, /reviews\/<rN>\/review\.md/, /只有门禁报错或证据逼着改时才动/]],
   ]) {
     const ws = await mkdtemp(join(tmpdir(), `ros-rebuild-${stage}-`))
     try {

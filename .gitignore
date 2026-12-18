@@ -10,6 +10,8 @@ dist/
 projects/
 demo/
 human-test-demo/
+# 共享文献库：全文属于研究工作区，不属于插件。
+litlib/
 
 # Generated previews: node scripts/preview-html.mjs "$PWD" docs
 # Not source: never commit them, delete them whenever.

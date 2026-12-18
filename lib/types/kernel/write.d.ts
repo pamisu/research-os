@@ -52,13 +52,32 @@ export interface WriteArtifactInput {
     readonly actor?: 'ai' | 'human';
     /** Maintenance turns: the existing file this content was carried over from. */
     readonly rebuiltFrom?: string;
+    /** File the content was copied out of, when the caller used `source`. */
+    readonly source?: string;
 }
 export interface WriteArtifactResult {
     readonly path: string;
     readonly bytes: number;
+    readonly sha256: string;
     readonly schema?: ArtifactSchema;
     readonly warnings: string[];
     readonly ledgerError?: string;
+    /** Present when the written path was `plan.md`: how the kernel handled its version. */
+    readonly plan?: PlanWriteReport;
+}
+/**
+ * What the write channel did to `plan.md`'s version.
+ *
+ * The plan is the single living document, so its version is the kernel's
+ * bookkeeping, not something the model does arithmetic for. `changed` is
+ * whether the substance (everything except `version` and `as_of`) differs from
+ * the file on disk; `bumped` is whether the version number moved.
+ */
+export interface PlanWriteReport {
+    readonly from: number | null;
+    readonly to: number;
+    readonly bumped: boolean;
+    readonly changed: boolean;
 }
 /** Validate and write one contract file. Invalid content is never written. */
 export declare function writeArtifact(root: string, input: WriteArtifactInput): Promise<WriteArtifactResult>;

@@ -1,13 +1,16 @@
 flowchart LR
-  A1["① 产物齐"] --> P{"十项全真？"}
+  A1["① 产物齐"] --> P{"九项全真？"}
   A2["② schema 全过"] --> P
-  A3["③ 无越阶段产物"] --> P
-  A4["④ 审计 error = 0"] --> P
-  A5["⑤ 固定结构完好"] --> P
-  A6["⑥ lifecycle = active"] --> P
-  A7["⑦ 无阻塞性过期"] --> P
-  A8["⑧ 对照覆盖每格"] --> P
-  A9["⑨ 未 stalled"] --> P
-  A10["⑩ 立题段有版本"] --> P
+  A3["③ 审计 error = 0"] --> P
+  A4["④ 固定结构完好"] --> P
+  A5["⑤ lifecycle = active"] --> P
+  A6["⑥ 无待重签的立题文档或主张"] --> P
+  A7["⑦ 对照覆盖每格"] --> P
+  A8["⑧ 未 stalled"] --> P
+  A9["⑨ 立题段有版本"] --> P
+  subgraph INFO["只作信息，不挡门禁"]
+    L["后续阶段的材料列在 later"]
+    B["旧版证据列在 behind"]
+  end
   P -- "全部为真" --> PASS["pass<br/>/ros-pass 可以推进"]
   P -- "有一项不真" --> BLOCK["blocked<br/>describeGate 逐项列出"]

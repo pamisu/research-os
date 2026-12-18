@@ -25,7 +25,7 @@ import { dump, load } from 'js-yaml'
 import type { Lesson, Salvage } from './records.js'
 import { appendLesson, readLessons, readPlanState } from './records.js'
 import { basedOnPlan } from './stage.js'
-import { appendEvent, readEvents } from './ledger.js'
+import { appendEvent } from './ledger.js'
 import { bumpRevision } from './state-cache.js'
 import { isControlled, kernelOwnedPattern } from './surface.js'
 
@@ -65,28 +65,6 @@ export interface RetireResult {
   readonly warnings: string[]
 }
 
-
-/** The smallest plan version a rollback retired that no lesson accounts for yet. */
-async function unclaimedRetiredVersion(root: string, current: number | null): Promise<number | null> {
-  if (current === null) return null
-  const events = await readEvents(root, 4000)
-  const claimed = new Set(
-    (await readLessons(root)).lessons
-      .map((lesson) => lesson.retiredPlan)
-      .filter((version): version is number => version !== null),
-  )
-  const retired: number[] = []
-  for (const event of events.events) {
-    if (event.type !== 'stage.back') continue
-    const data = event.data as Record<string, unknown> | undefined
-    const bumped = typeof data?.planVersion === 'number' ? data.planVersion : null
-    if (bumped === null) continue
-    // `/ros-back` bumps v(n-1) to v(n): the route it retired is v(n-1).
-    retired.push(bumped - 1)
-  }
-  const open = retired.filter((version) => version >= 1 && version < current && !claimed.has(version)).sort((a, b) => a - b)
-  return open[0] ?? null
-}
 
 export class RetireError extends Error {
   readonly status: number
@@ -297,11 +275,11 @@ export async function retireRoute(root: string, input: RetireInput): Promise<Ret
   }
 
   const plan = await readPlanState(root)
-  // `retired_plan` is a fact, not a guess: it is the version a rollback actually
-  // bumped away from. A route that dies without a rollback (never passed, or
-  // dropped during framing) gets `null`, because claiming a version would make
-  // the coverage check below read as satisfied when nothing was retired.
-  const retiredPlan = await unclaimedRetiredVersion(root, plan.version)
+  // `retired_plan` is the plan version the route was retired under. It is a
+  // fact about the file at this moment, not a guess from a rollback: the plan
+  // may be revised without moving the stage, and a first plan may have no
+  // version at all.
+  const retiredPlan = plan.version
 
   // 2. Resolve the targets before touching anything: a bad path in the middle of
   //    a delete loop leaves the project half-retired.

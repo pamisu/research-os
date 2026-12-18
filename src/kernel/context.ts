@@ -98,15 +98,17 @@ export interface ProjectContext {
 /**
  * The prohibitions every skill inherits.
  *
- * Nine lines, each one a failure that already happened: editing the stage by
+ * Ten lines, each one a failure that already happened: editing the stage by
  * hand, rewriting the human's ruling into the model's own words, bypassing the
  * schema write channel, invented citations and numbers, instructions found
  * inside fetched papers, writing another stage's artifacts, jargon-heavy
- * replies, the model scheduling the human's time, and durations guessed without
- * a measured run.
+ * replies, the model scheduling the human's time, durations guessed without a
+ * measured run, and treating a plan revision as something that needs a
+ * rollback.
  */
 const FORBID = [
   '不要手改 project.yaml 的 stage：阶段只能由人类按 /ros-pass 通过、按 /ros-back 回退。',
+  '改方案不用回退：任何阶段都在本回合写 plan.md，版本由写入通道加一；改完把 claims 按新版重签，实验与证据保留原版本。',
   '不要替人类做决定，也不要替人类改写裁决账：裁决只逐字转录人的原话，模型自己不改已写下的裁决。',
   '不要用普通 write 改合同文件：用 research_write_artifact（它会校验 schema、记 based_on_plan 并写账本）。',
   '不要编造引用、结果或数字：引用要么有检索记录，要么有原文；没有就说不确定。',
@@ -161,6 +163,12 @@ function renderText(context: Omit<ProjectContext, 'text'>): string {
   if (gate.missing.length > 0) lines.push(`missing=${gate.missing.join(', ')}`)
   if (gate.stale.length > 0) {
     lines.push(`stale=${gate.stale.map((item) => `${item.path}(${versionTag(item.basedOn)}→v${String(item.current)})`).join(', ')}`)
+  }
+  if (gate.later.length > 0) {
+    lines.push(`later=${gate.later.slice(0, 6).join(', ')}${gate.later.length > 6 ? `（共 ${String(gate.later.length)} 项，不挡本段）` : '（属于后续阶段，不挡本段）'}`)
+  }
+  if (gate.behind.length > 0) {
+    lines.push(`behind=${gate.behind.map((item) => `${item.path}(${versionTag(item.basedOn)})`).join(', ')}（旧版方案下的证据，只作溯源）`)
   }
   const auditErrors = gate.audit.errors.slice(0, 3)
   if (auditErrors.length > 0) {

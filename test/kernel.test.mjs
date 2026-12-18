@@ -6,8 +6,8 @@
  *
  * 三段模型下有三条不变量，测试按它们组织：
  * 1. 阶段只能由人推：模型传来的 actor 一律 403，门禁不过一律 409 并说清缺什么。
- * 2. 失效是一个期限，不是一个标签：方案升版后旧产物挡门禁，只有"重写"或"清退"
- *    两条路，没有第三种"留着并打标签"。
+ * 2. 失效是一个期限，不是一个标签：方案改版后立题文档与 claims 要按新版重签，
+ *    证据保留旧版本；没有第三种"留着并打标签"。
  * 3. 清退先记账后删文件：教训不完整就拒绝删，碎片没落地就拒绝删。
  */
 import test from 'node:test'
@@ -135,18 +135,18 @@ test('the frame gate blocks on a missing comparison slot and on a plan with no v
   }
 })
 
-test('an out-of-stage artifact is pollution: it blocks the gate and it is not deleted', async () => {
+test('a later-stage artifact is listed, not blocking, and it is not deleted', async () => {
   const { ws, root } = await project()
   try {
-    assert.deepEqual((await checkStage(root, 'frame')).pollution, [])
+    assert.deepEqual((await checkStage(root, 'frame')).later, [])
     await mkdir(join(root, 'experiments', 'e1'), { recursive: true })
     await writeFile(join(root, 'experiments/e1/run.py'), 'print(1)\n')
     await writeFile(join(root, 'paper/main.tex'), '\\documentclass{article}\n')
 
-    const dirty = await checkStage(root, 'frame')
-    assert.equal(dirty.pass, false)
-    assert.deepEqual(dirty.pollution, ['experiments/e1/run.py', 'paper/main.tex'])
-    assert.equal(nextAction('frame', dirty).kind, 'artifact')
+    const withLater = await checkStage(root, 'frame')
+    assert.equal(withLater.pass, true, JSON.stringify(withLater.stale))
+    assert.deepEqual(withLater.later, ['experiments/e1/run.py', 'paper/main.tex'])
+    assert.equal(nextAction('frame', withLater).kind, 'advance')
     // The kernel reports the file, it does not tidy it away: deleting is the
     // human's or the retire tool's decision, never a side effect of a check.
     await stat(join(root, 'paper/main.tex'))
@@ -155,7 +155,7 @@ test('an out-of-stage artifact is pollution: it blocks the gate and it is not de
   }
 })
 
-test('the prove and present gates each require their own evidence, and present ignores stale', async () => {
+test('the prove and present gates each require their own evidence, and the manuscript is not version-stale', async () => {
   const prove = await project('prove-ready')
   try {
     const gate = await checkStage(prove.root, 'prove')
@@ -167,9 +167,9 @@ test('the prove and present gates each require their own evidence, and present i
   try {
     const gate = await checkStage(present.root, 'present')
     assert.equal(gate.pass, true, JSON.stringify(gate.missing))
-    // The manuscript is judged by its review and its comparison coverage, not by
-    // whether its LaTeX comment names the current plan version: a manuscript
-    // that could never be current would deadlock the last stage.
+    // The manuscript is judged by its review and comparison coverage, not by
+    // whether its LaTeX comment names the current plan version. Only claims are
+    // the version frontier in this stage.
     assert.deepEqual(gate.stale, [])
   } finally {
     await rm(present.ws, { recursive: true, force: true })
@@ -189,14 +189,15 @@ test('passStage is human-only, refuses a jump, and carries the gap on a 409', as
       () => passStage(root, { project: 'p', actor: 'human', to: 'present' }),
       (error) => error instanceof StageError && error.status === 400 && /一次只能通过一个阶段/.test(error.message),
     )
-    // A stale artifact is the failure this test exists for: the human pass must
-    // name it, because the model's next move is to rewrite or retire that file.
+    // A stale framing artifact is the failure this test exists for: the human
+    // pass must name it, because the next move is to re-declare it against the
+    // current plan (or, if the route is really dead, retire it).
     await assert.rejects(
       () => passStage(root, { project: 'p', actor: 'human' }),
       (error) => {
         assert.equal(error.status, 409)
         assert.match(error.message, /手续不全/)
-        assert.match(error.message, /过期产物 literature\/survey\.md/)
+        assert.match(error.message, /待按当前方案重签 literature\/survey\.md/)
         assert.deepEqual(error.gate.stale.map((item) => item.path), ['literature/survey.md'])
         return true
       },
@@ -242,18 +243,21 @@ test('backStage: human only, a reason is required, only backwards, and the versi
   }
 })
 
-test('backStage keeps the reason as a ruling and leaves the debris to go stale, not archived', async () => {
+test('backStage moves the stage only: the plan version stays, the reason is a ruling, old evidence stays usable', async () => {
   const { ws, root } = await project()
   try {
     await setStage(root, 'prove')
     await mkdir(join(root, 'experiments', 'e1'), { recursive: true })
     await writeFile(join(root, 'experiments/e1/prereg.yaml'), 'id: e1\nbased_on_plan: 1\n')
+    const before = await readPlanState(root)
     const reason = '停止这条路线，角度不好。'
     const back = await backStage(root, { project: 'p', actor: 'human', reason })
     assert.equal(back.from, 'prove')
     assert.equal(back.to, 'frame')
-    assert.equal(back.planVersion, 2)
-    assert.match(await readFile(join(root, 'plan.md'), 'utf8'), /^version: 2$/m)
+    // A rollback is a stage move, not a plan revision: the version does not move
+    // and the plan file is untouched.
+    assert.deepEqual(await readPlanState(root), before)
+    assert.match(await readFile(join(root, 'plan.md'), 'utf8'), /^version: 1$/m)
     assert.equal(await readStage(root), 'frame')
 
     // The human's words are a ruling, verbatim, and marked as produced by the
@@ -265,20 +269,17 @@ test('backStage keeps the reason as a ruling and leaves the debris to go stale, 
     assert.equal(added.id, back.ruling?.id)
     assert.match(await readFile(join(root, 'rulings/rulings.yaml'), 'utf8'), /source: back/)
 
-    // Nothing was labelled and nothing was deleted: staleness is the deadline.
+    // Nothing was labelled, nothing was deleted, and the old evidence does not
+    // block the frame gate: it waits for its own stage.
     const prereg = await readFile(join(root, 'experiments/e1/prereg.yaml'), 'utf8')
     assert.equal(/archived/.test(prereg), false)
     const after = await checkStage(root, 'frame')
-    assert.ok(after.stale.length > 0)
-    assert.deepEqual(after.stale.map((item) => item.path).sort(), [
-      'claims/claims.yaml',
-      'comparisons/cmp-0001.yaml',
-      'comparisons/cmp-0002.yaml',
-      'literature/novelty.md',
-      'literature/survey.md',
-    ])
-    // The gate says which two moves are legal, at the moment it refuses.
-    assert.ok(back.warnings.some((warning) => /research_retire/.test(warning)), back.warnings.join('|'))
+    assert.equal(after.pass, true)
+    assert.deepEqual(after.stale, [])
+    assert.ok(after.later.includes('experiments/e1/prereg.yaml'))
+    // The rollback does not demand a lesson for the route: the stage moved and
+    // the human's reason is recorded, which is all it meant.
+    assert.ok(back.warnings.some((warning) => /方案版本没有变/.test(warning)), back.warnings.join('|'))
   } finally {
     await rm(ws, { recursive: true, force: true })
   }
@@ -394,11 +395,9 @@ test('retireRoute records the lesson first, then deletes, and the gate stops bei
     const ledger = await readLessons(root)
     const added = ledger.lessons.find((lesson) => lesson.id === 'les-0002')
     assert.ok(added !== undefined)
-    // No rollback produced this lesson: the route was dropped during framing, so
-    // no plan version was retired and `retired_plan` stays empty rather than
-    // claiming one. A lesson that never saw a rollback must not satisfy the
-    // coverage check.
-    assert.equal(added.retiredPlan, null)
+    // `retired_plan` is the plan version the route was retired under: the
+    // current one, not a number guessed from a rollback.
+    assert.equal(added.retiredPlan, 2)
     assert.equal(added.salvaged[0]?.to, 'other/notes.md')
     const events = await readEvents(root, 50)
     assert.ok(events.events.some((event) => event.type === 'lesson.retire' && event.data?.lesson === 'les-0002'))

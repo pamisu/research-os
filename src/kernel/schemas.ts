@@ -741,7 +741,7 @@ function valueString(value: unknown): string {
 function validatePlan(data: Record<string, unknown>): string[] {
   const check: Check = { errors: [], data }
   const version = data.version
-  if (typeof version !== 'number' || !Number.isFinite(version) || version < 1) {
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) {
     check.errors.push('version 必须是 ≥1 的整数（单方案与失效传播靠它）')
   }
   for (const key of [
