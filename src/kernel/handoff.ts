@@ -64,6 +64,11 @@ function normalizeHeading(raw: string): string {
     .trim()
 }
 
+/** Use the same heading rules for the human-readable progress and validation. */
+export function handoffProgress(text: string): string | undefined {
+  return docSections(text, HANDOFF_PATH).find(s => normalizeHeading(s.title) === WHERE)?.body
+}
+
 function firstSentence(section: string | undefined): string {
   if (section === undefined) return ''
   for (const line of section.split('\n')) {

@@ -357,6 +357,7 @@ test('a veto recorded from an abstract-only reading is an error', async () => {
       'version: 1',
       'queries: [{query: x, hits: 3}]',
       'included:',
+      '  - {ref: "arxiv:2408.000010", depth: full}',
       '  - {ref: "arxiv:2408.00001", depth: abstract}',
     ].join('\n'))
     const report = await audit(root, 'frame')
@@ -834,6 +835,20 @@ test('a comparison card anchored to what we read passes; each broken anchor is n
       [...codes(clean.errors), ...codes(clean.warnings)].filter((code) => code.startsWith('comparison.')),
       [],
     )
+
+    // Published versions and preprints can differ. Use the DOI text for this quote.
+    const published = 'literature/text/doi-10.1234%2Fpaper.2609.30217.txt'
+    const useDoi = comparisonDoc({ commonCite: '"doi:10.1234/Paper.2609.30217 §2"' })
+    await writeFile(join(root, 'comparisons/cmp-0001.yaml'), useDoi)
+    await writeFile(join(root, published), '正式版修订了方法。')
+    const wrongVersion = await audit(root, 'frame')
+    assert.ok(has(wrongVersion.errors, 'comparison.quote.unverified'))
+    await writeFile(join(root, published), '防护栏在动作发生的瞬间判定允许与否。')
+    const correctVersion = await audit(root, 'frame')
+    assert.equal(has(correctVersion.errors, 'comparison.cite.unresolved'), false)
+    assert.equal(has(correctVersion.errors, 'comparison.quote.unverified'), false)
+    assert.equal(has(correctVersion.warnings, 'comparison.quote.unverified'), false)
+    await rm(join(root, published))
 
     // Cite that resolves to nothing.
     await writeFile(join(root, 'comparisons/cmp-0001.yaml'), comparisonDoc({ commonCite: '"arxiv:9999.99999 §2"' }))

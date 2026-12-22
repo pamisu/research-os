@@ -9,7 +9,7 @@
  * kernel functions so there is exactly one record per commitment.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { readFile, stat } from 'node:fs/promises'
+import { lstat, readFile, stat } from 'node:fs/promises'
 import { basename, extname, isAbsolute, relative, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ValueSchemaSpec } from './kernel/tool-def.js'
@@ -30,6 +30,8 @@ import type { ProjectState } from './state.js'
 import { collectState } from './state.js'
 import { cachedState } from './kernel/state-cache.js'
 import { searchArxiv, bibtexOf } from './kernel/arxiv.js'
+import { searchPublications } from './kernel/publications.js'
+import { consumeRewrite, readRewrite } from './kernel/rebuild.js'
 import { decodeBase64, isFigurePath, readFigureSource, writeFigure } from './kernel/figure.js'
 import { compileLatex } from './kernel/latex.js'
 import { RunError, executeRun } from './kernel/run-exec.js'
@@ -327,7 +329,7 @@ async function resolveActiveWorkspace(
  * directory that vanished, a symlink out of the workspace) is left out instead
  * of thrown: one unreadable project must not disable the gate for the rest.
  */
-async function projectRootsOf(workspacePath: string): Promise<ProjectRoot[]> {
+export async function projectRootsOf(workspacePath: string): Promise<ProjectRoot[]> {
   const read = await readRegistry(workspacePath)
   const roots: ProjectRoot[] = []
   for (const entry of read.entries) {
@@ -441,18 +443,14 @@ export const RESEARCH_OS_HINT = [
   '- `research_pass` and `research_back` always refuse; they exist only to return that pointer.',
   // Delivered as files too, but a rule the model never reads is not a rule. Four
   // lines, because every line here is paid for on every turn.
-  '- How to answer: plain spoken sentences a newcomer can follow, with no noun-heavy jargon and no coined metaphor; conclusion first; mark facts (path/table), inferences (basis), guesses (say so); never close with "this does not show X nor Y"; one main action per reply.',
-  // One voice rule, stated once. It used to be three overlapping blocks (a
-  // slogan, a receipt and two restatements), and the slogan was the part that
-  // got obeyed: "一句一个断言" read as "cut every connective" and produced the
-  // telegraphed prose this line now forbids. Length is calibrated from the
-  // example paragraphs, not from a character count.
+  '- 接受原实验判决，主动提出能检验新解释的方法改进。涉及去留时，请比较不同选择，说明推荐理由、代价及改变判断所需的证据，留给研究者选择。',
+  // Share the writing guidance between ordinary replies and write receipts.
   `- ${VOICE_RECEIPT}`,
   // Three things that hold outside the write channel as well. A rule that only
   // applies while a permit is open does not cover the reply the human reads.
-  '- 回复也按上面的文风写：结论先行；术语第一次出现就给一句白话；宁可多写两句把它说清，也不要压成短语；不拿自造的比喻当术语。',
+  '- 回复也按上面的文风写。查新与选基线先用 research_arxiv(source="published") 和会议或期刊原页，另查预印本。核读全文，按实际结果判断重合。缺关键全文就给出标题、链接和要查的具体问题，请研究者提供。',
   '- 不编造引用和数字：引用要么有检索记录、要么有原文可查；数字要么在 evidence/frozen.yaml 里，要么写明是估计。',
-  '- When the human describes a domain they are new to, treat it as a goal, not a spec: migrate mechanisms from other fields and say what you disagree with, with evidence.',
+  '- 借鉴其他领域的方法时，解释它为什么可能适用，哪些条件在这里会变化。',
   // The router skill used to carry these; it was one skill too many, so the two
   // rules that were not already here live in the prompt now.
   '- Read the human in three layers: goals/constraints are binding; domain judgements may be questioned with evidence; method guesses are replaceable and must not be executed as a spec.',
@@ -968,6 +966,29 @@ export function apply(rootCtx: Context, config?: unknown): void {
 
   })
 
+
+  registerResearchTools({
+    register: tool => ctx.tools.register(tool),
+    sessionId: () => currentSessionId(ctx),
+    outside: workspace => landedOutside(ctx, settings, workspace),
+    target: args => resolveToolContext(ctx, settings,
+      typeof args.workspace === 'string' ? args.workspace : undefined,
+      typeof args.project === 'string' ? args.project : undefined),
+    gateScope: () => gateScope(undefined),
+    catalog,
+  })
+}
+
+/** Both hosts own session identity and project resolution. The tool bodies and
+ * their validation, permits and receipts are shared, including instrumented runs. */
+export function registerResearchTools(host: {
+  register(tool: ReturnType<typeof defineTool>): void
+  sessionId(): string | undefined
+  outside(workspace: unknown): Promise<boolean>
+  target(args: Record<string, unknown>): Promise<ToolContext>
+  gateScope(): Promise<GateScope>
+  catalog?: SkillCatalog
+}) {
   // ── the refresh block: cards, voice, vocabulary ───────────────────────────
   // Every prose-writing turn re-reads this; it is what a long generation gets
   // before it starts another section instead of asking the human to restate the
@@ -1123,7 +1144,7 @@ export function apply(rootCtx: Context, config?: unknown): void {
 
   // ── agent tools: read ─────────────────────────────────────────────────────
 
-  ctx.tools.register(defineTool({
+  host.register(defineTool({
     name: 'research_state',
     description: 'Read the Research OS project state: stage, gate (artifacts/schemas/plan staleness/comparisons/audit), next action, claims, experiments, and the other/ manifest. The project is a registered root inside a DSH workspace.',
     parameters: {
@@ -1132,13 +1153,8 @@ export function apply(rootCtx: Context, config?: unknown): void {
     },
     output: textOutput(),
     async execute(args) {
-      if (await landedOutside(ctx, settings, args.workspace)) return textResult(NOT_JOINED_TOOL_TEXT)
-      const context = await resolveToolContext(
-        ctx,
-        settings,
-        typeof args.workspace === 'string' ? args.workspace : undefined,
-        typeof args.project === 'string' ? args.project : undefined,
-      )
+      if (await host.outside(args.workspace)) return textResult(NOT_JOINED_TOOL_TEXT)
+      const context = await host.target(args)
       const state = await collectState(context.workspace.path, context.entry)
       const payload = {
         ...state,
@@ -1152,7 +1168,7 @@ export function apply(rootCtx: Context, config?: unknown): void {
     },
   }))
 
-  ctx.tools.register(defineTool({
+  host.register(defineTool({
     name: 'research_gate',
     description: 'Check one stage gate: required artifacts, schema validation, plan staleness, comparison coverage, the ledgers, audit errors, fixed structure and adoption lifecycle. Use it before telling the human to type /ros-pass.',
     parameters: {
@@ -1162,13 +1178,8 @@ export function apply(rootCtx: Context, config?: unknown): void {
     },
     output: textOutput(),
     async execute(args) {
-      if (await landedOutside(ctx, settings, args.workspace)) return textResult(NOT_JOINED_TOOL_TEXT)
-      const context = await resolveToolContext(
-        ctx,
-        settings,
-        typeof args.workspace === 'string' ? args.workspace : undefined,
-        typeof args.project === 'string' ? args.project : undefined,
-      )
+      if (await host.outside(args.workspace)) return textResult(NOT_JOINED_TOOL_TEXT)
+      const context = await host.target(args)
       const root = await rootOf(context.workspace, context.entry)
       // The gate is per stage; a stage the project has not reached is checked
       // read-only (no later-stage scan, no audit), which is what a preview needs.
@@ -1179,7 +1190,7 @@ export function apply(rootCtx: Context, config?: unknown): void {
     },
   }))
 
-  ctx.tools.register(defineTool({
+  host.register(defineTool({
     name: 'research_context',
     description: 'Read the compact Research OS kernel context for the active project: stage, gate, plan version, session handoff (what the last session did, what is next, what is still open), rulings, lessons, comparison coverage, next action, recent ledger, and what is forbidden. Also returns the stage\'s writing card, the voice block and the vocabulary diff, so a long generation can refresh every writing constraint in one call. Call it before starting each new section of a long document, so the card and the vocabulary are fresh at the point of writing. Skills call this (or research_skill_start) instead of asking the human to restate the project.',
     parameters: {
@@ -1188,13 +1199,8 @@ export function apply(rootCtx: Context, config?: unknown): void {
     },
     output: textOutput(),
     async execute(args) {
-      if (await landedOutside(ctx, settings, args.workspace)) return textResult(NOT_JOINED_TOOL_TEXT)
-      const context = await resolveToolContext(
-        ctx,
-        settings,
-        typeof args.workspace === 'string' ? args.workspace : undefined,
-        typeof args.project === 'string' ? args.project : undefined,
-      )
+      if (await host.outside(args.workspace)) return textResult(NOT_JOINED_TOOL_TEXT)
+      const context = await host.target(args)
       const kernel = await buildContext(context.workspace, context.entry)
       // The constraints ride along on every pull, not only on the skill start:
       // a long generation decays what was fed at the top, and this call is the
@@ -1205,7 +1211,7 @@ export function apply(rootCtx: Context, config?: unknown): void {
     },
   }))
 
-  ctx.tools.register(defineTool({
+  host.register(defineTool({
     name: 'research_skill_start',
     description: 'Start one Research OS skill: records skill.start in the ledger and returns the kernel context (project, stage, gate, plan version, rulings, lessons, next action) plus the skill header, the writing card, the voice block and the vocabulary diff. Call this first inside any ros-* skill body. Detailed procedures are reference documents, not skills: read them from the skill\'s `../references/`.',
     parameters: {
@@ -1215,14 +1221,9 @@ export function apply(rootCtx: Context, config?: unknown): void {
     },
     output: textOutput(),
     async execute(args) {
-      const context = await resolveToolContext(
-        ctx,
-        settings,
-        typeof args.workspace === 'string' ? args.workspace : undefined,
-        typeof args.project === 'string' ? args.project : undefined,
-      )
+      const context = await host.target(args)
       const requested = typeof args.skill === 'string' ? args.skill : ''
-      const start = resolveSkillStart(catalog, requested)
+      const start = resolveSkillStart(host.catalog ?? loadCatalog(), requested)
       const kernel = await buildContext(context.workspace, context.entry)
       const root = await rootOf(context.workspace, context.entry)
 
@@ -1268,12 +1269,13 @@ export function apply(rootCtx: Context, config?: unknown): void {
 
   // ── agent tools: write ────────────────────────────────────────────────────
 
-  ctx.tools.register(defineTool({
+  host.register(defineTool({
     name: 'research_write_artifact',
     description: 'Write one Research OS contract file (plan, comparisons, rulings, lessons, frozen, claims, survey, novelty, prereg, results, verdict, paper, review, other manifest). Requires a skill armed by a /ros-* command in this turn; validates the schema and appends to the ledger. Writing plan.md works in any stage: the channel bumps its version by one when the content changes, ignores a submitted version, and records the amendment; the stage does not move. Refuses paths outside the contract, project.yaml and ledger/. Give content, or give source to copy an existing text file (a shared full-text library outside the project roots, another project\'s literature/text/) without carrying its bytes through the model.',
     parameters: {
       path: { type: 'string', description: 'Project-relative contract path, e.g. claims/claims.yaml. For a batch copy, write literature/text (each file keeps its source name).', required: true },
       content: { type: 'string', description: 'Complete file content. Give exactly one of content / source.' },
+      use_draft: { type: 'boolean', description: 'In a human-armed ros-rebuild turn only, import the reviewed local rewrite for this path instead of content/source.' },
       source: { type: 'string', description: 'What to copy in: a path (absolute, workspace-relative, or project-relative), an arXiv id alone (2609.30217: searched in the workspace library and every registered project, this one first), a .pdf (converted with pdftotext), a directory (every .txt/.pdf in it), or several of those separated by newlines/commas. Give exactly one of content / source.' },
       skill: { type: 'string', description: 'The skill armed by the human command that opened this turn, e.g. ros-frame. Must match the host-side permit.', required: true },
       rebuilt_from: { type: 'string', description: 'Maintenance turns only: project-relative path of the existing file this content is carried over from. Required when a maintenance turn writes an artifact owned by a later stage.' },
@@ -1289,7 +1291,7 @@ export function apply(rootCtx: Context, config?: unknown): void {
     async execute(args) {
       // The permit is host state, not model input: `skill` is checked against
       // it so a claim in text cannot substitute for a human keystroke.
-      const armed = currentSkill(currentSessionId(ctx))
+      const armed = currentSkill(host.sessionId())
       if (armed === undefined) {
         return textResult('Error: 受控面写入需要一个活动 skill：请先输入 /ros-<stage> <自然语言>，例如 /ros-frame 把方案重写一遍。')
       }
@@ -1300,29 +1302,42 @@ export function apply(rootCtx: Context, config?: unknown): void {
       if (isReadOnlySkill(armed)) {
         return textResult(`Error: ${armed} 是只读技能：这一回合只给建议，不写文件、不清退、不跑实验。要动手请另敲对应的 /ros-frame、/ros-prove 或 /ros-present。`)
       }
-      const context = await resolveToolContext(
-        ctx,
-        settings,
-        typeof args.workspace === 'string' ? args.workspace : undefined,
-        typeof args.project === 'string' ? args.project : undefined,
-      )
-      const mismatch = permitProjectMismatch(currentPermit(currentSessionId(ctx))?.project, context.entry.id, armed)
+      const context = await host.target(args)
+      const mismatch = permitProjectMismatch(currentPermit(host.sessionId())?.project, context.entry.id, armed)
       if (mismatch !== undefined) return textResult(mismatch)
       const root = await rootOf(context.workspace, context.entry)
       const stage = await readStage(root)
-      const authority = currentAuthority(currentSessionId(ctx)) ?? 'stage'
+      const authority = currentAuthority(host.sessionId()) ?? 'stage'
       // Bytes either arrive in `content` or from `source`: an arXiv id, a path, a
       // directory, or a list of those. The host reads the file, so a full text
       // costs one call instead of tens of thousands of tokens, and a batch costs
       // one call instead of one call per paper.
       const given = [args.content, args.source].filter((value) => typeof value === 'string' && value.trim() !== '')
-      if (given.length !== 1) {
+      if (args.use_draft === true && (authority !== 'maintain' || armed !== 'ros-rebuild' || args.schema !== undefined))
+        return textResult('Error: 迁移草稿仅供人启动的 ros-rebuild 维护回合，格式由路径决定。')
+      if (given.length + Number(args.use_draft === true) !== 1 ||
+          (args.use_draft === true && (args.source !== undefined || args.content !== undefined))) {
         return textResult('Error: content 与 source 必须且只能给一个：content 直接写正文，source 复制已有的全文（编号、路径、目录或一列）。')
       }
       const declared = typeof args.path === 'string' ? args.path.trim() : ''
+      if (currentPermit(host.sessionId())?.rewriteOnly) {
+        if (args.source !== undefined || args.schema !== undefined ||
+            !/^(?:plan\.md|handoff\.md|claims\/claims\.yaml|literature\/(?:survey|novelty)\.md|paper\/main\.tex)$/.test(declared))
+          return textResult('Error: 整理回合只改已有的方案、交接、主张、调研、查新和论文正文。实验与裁决保留原件。')
+        const existing = await lstat(resolve(root,declared)).catch(() => null)
+        if (!existing?.isFile() || existing.nlink !== 1) return textResult('Error: 只整理已有的普通文件。')
+      }
       let contentText = typeof args.content === 'string' ? args.content : ''
       let sourceLabel: string | undefined
       let sourceNote: string | undefined
+      let draftHash: string | undefined
+      if (args.use_draft === true) {
+        if (!currentPermit(host.sessionId())?.rewriteOnly) return textResult('Error: 请用 /ros-project rebuild 项目编号 --rewrite 启动草稿整理。')
+        const draft = await readRewrite(root, declared)
+        draftHash = draft.draftHash
+        contentText = draft.content
+        sourceLabel = draft.source
+      }
       if (typeof args.source === 'string') {
         let sources: PaperSources
         try {
@@ -1432,6 +1447,10 @@ export function apply(rootCtx: Context, config?: unknown): void {
         project: context.entry.id,
         skill: armed,
       })
+      if (draftHash && !result.ledgerError && !result.warnings.some(w => w.startsWith('ledger '))) {
+        const consumed = await consumeRewrite(root,path,draftHash).catch(()=>false)
+        sourceNote = consumed ? '已移除导入成功的临时草稿。' : '草稿在写入期间变化或不可移除，保留等待核对。'
+      }
       // The card is what the model wrote against; the table says where each
       // section landed, so the next edit targets a section instead of re-reading
       // the file it just produced.
@@ -1490,7 +1509,7 @@ export function apply(rootCtx: Context, config?: unknown): void {
   // complete lesson exists and the salvage notes are really on disk. Order is
   // enforced here rather than trusted to the model: a lesson written after a
   // deletion is a lesson written from memory.
-  ctx.tools.register(defineTool({
+  host.register(defineTool({
     name: 'research_retire',
     description: 'Retire an abandoned route: record one distilled lesson (route / why / cite / revive_if / avoid / salvaged) and delete its contract artifacts. `avoid` defaults to phrases taken from the route, and a later plan that contains them is reported as `lesson.revived`. Frozen numbers produced by the route stay in evidence/frozen.yaml tagged retired_by, so a negative result stays quotable. Refuses while a salvage note is missing, while the lesson lacks a reason or a revival condition, and for anything that is still evidence for the current plan. Use it instead of keeping dead files with an archived label.',
     parameters: {
@@ -1521,7 +1540,8 @@ export function apply(rootCtx: Context, config?: unknown): void {
     },
     output: textOutput(),
     async execute(args) {
-      const armed = currentSkill(currentSessionId(ctx))
+      const armed = currentSkill(host.sessionId())
+      if (currentPermit(host.sessionId())?.rewriteOnly) return textResult('Error: 文档整理回合不清退路线。')
       if (armed === undefined) {
         return textResult('Error: 清退需要一个活动 skill：请先输入 /ros-<stage> <自然语言>，例如 /ros-frame 把走不通的那条路线清掉。')
       }
@@ -1532,13 +1552,8 @@ export function apply(rootCtx: Context, config?: unknown): void {
       if (isReadOnlySkill(armed)) {
         return textResult(`Error: ${armed} 是只读技能：这一回合只给建议，不写文件、不清退、不跑实验。要动手请另敲对应的 /ros-frame、/ros-prove 或 /ros-present。`)
       }
-      const context = await resolveToolContext(
-        ctx,
-        settings,
-        typeof args.workspace === 'string' ? args.workspace : undefined,
-        typeof args.project === 'string' ? args.project : undefined,
-      )
-      const mismatch = permitProjectMismatch(currentPermit(currentSessionId(ctx))?.project, context.entry.id, armed)
+      const context = await host.target(args)
+      const mismatch = permitProjectMismatch(currentPermit(host.sessionId())?.project, context.entry.id, armed)
       if (mismatch !== undefined) return textResult(mismatch)
       const root = await rootOf(context.workspace, context.entry)
       const salvage = Array.isArray(args.salvage)
@@ -1592,7 +1607,7 @@ export function apply(rootCtx: Context, config?: unknown): void {
   // move the stage" has to be told where the authority lives, in one line, at
   // the moment it tries. Same shape the old `research_advance` had; there is no
   // decision to resolve any more, so the pair is all that is left.
-  ctx.tools.register(defineTool({
+  host.register(defineTool({
     name: 'research_pass',
     description: 'Always refuses. Passing a stage is human authority and changes only from a /ros-pass command in the session, with the gate passing. Calling this returns the exact pointer to give the human.',
     parameters: {
@@ -1611,7 +1626,7 @@ export function apply(rootCtx: Context, config?: unknown): void {
     },
   }))
 
-  ctx.tools.register(defineTool({
+  host.register(defineTool({
     name: 'research_back',
     description: 'Always refuses. Rolling a stage back is human authority and changes only from a /ros-back <理由> command in the session. Calling this returns the exact pointer to give the human.',
     parameters: {
@@ -1636,10 +1651,11 @@ export function apply(rootCtx: Context, config?: unknown): void {
   // `latex_compile`, so the framework does not depend on another package being
   // installed. None of them reaches the network or the disk without a project.
 
-  ctx.tools.register(defineTool({
+  host.register(defineTool({
     name: 'research_arxiv',
-    description: 'Search arXiv and return ids, titles, authors, dates, abstracts and BibTeX snippets. Use it in the survey/novelty stage to name real papers; nothing is written.',
+    description: 'Search public literature. Start with source=published for journal and conference candidates, then check arXiv for preprints. Verify against the proceedings and full text. Read only.',
     parameters: {
+      source: { type: 'string', description: 'published searches OpenAlex with Crossref fallback. arxiv preserves the original search.', enum: ['published', 'arxiv'] },
       query: { type: 'string', description: 'Free text, or an arXiv field prefix such as ti:/au:/abs:.', required: true },
       max_results: { type: 'number', description: '1–20, default 5.' },
       sort_by: { type: 'string', description: 'relevance (default) or submittedDate.', enum: ['relevance', 'submittedDate'] },
@@ -1647,6 +1663,14 @@ export function apply(rootCtx: Context, config?: unknown): void {
     output: textOutput(),
     async execute(args) {
       const query = typeof args.query === 'string' ? args.query : ''
+      if (args.source === 'published') {
+        try {
+          return textResult(JSON.stringify(await searchPublications(query,
+            typeof args.max_results === 'number' ? args.max_results : undefined)))
+        } catch (e) {
+          return textResult(e instanceof Error ? e.message : '出版记录查询失败')
+        }
+      }
       try {
         const entries = await searchArxiv({
           query,
@@ -1674,7 +1698,7 @@ export function apply(rootCtx: Context, config?: unknown): void {
     },
   }))
 
-  ctx.tools.register(defineTool({
+  host.register(defineTool({
     name: 'research_write_figure',
     description: 'Write one figure (png/svg/pdf/csv/md/json) into paper/figures/. Figures belong to 成稿: 实证 stops at the raw numbers. Requires a skill armed by a /ros-* command in this turn. Records size and sha256 in the ledger.',
     parameters: {
@@ -1688,7 +1712,7 @@ export function apply(rootCtx: Context, config?: unknown): void {
     },
     output: textOutput(),
     async execute(args) {
-      const armed = currentSkill(currentSessionId(ctx))
+      const armed = currentSkill(host.sessionId())
       if (armed === undefined) {
         return textResult('Error: 写图需要一个活动 skill：请先输入 /ros-<stage> <自然语言>，例如 /ros-present 画主图。')
       }
@@ -1697,13 +1721,8 @@ export function apply(rootCtx: Context, config?: unknown): void {
       if (isReadOnlySkill(armed)) {
         return textResult(`Error: ${armed} 是只读技能：这一回合只给建议，不写文件、不清退、不跑实验。要动手请另敲对应的 /ros-frame、/ros-prove 或 /ros-present。`)
       }
-      const context = await resolveToolContext(
-        ctx,
-        settings,
-        typeof args.workspace === 'string' ? args.workspace : undefined,
-        typeof args.project === 'string' ? args.project : undefined,
-      )
-      const figureMismatch = permitProjectMismatch(currentPermit(currentSessionId(ctx))?.project, context.entry.id, armed)
+      const context = await host.target(args)
+      const figureMismatch = permitProjectMismatch(currentPermit(host.sessionId())?.project, context.entry.id, armed)
       if (figureMismatch !== undefined) return textResult(figureMismatch)
       const root = await rootOf(context.workspace, context.entry)
       const path = normalizeArtifactPath(typeof args.path === 'string' ? args.path : '')
@@ -1711,7 +1730,7 @@ export function apply(rootCtx: Context, config?: unknown): void {
         return textResult(`Error: 图的落地位置只能是 paper/figures/<名字>，收到 ${path}。实证段不出图：把数据写进 results.json，成稿段再画。`)
       }
       const stage = await readStage(root)
-      if ((currentAuthority(currentSessionId(ctx)) ?? 'stage') === 'maintain') {
+      if ((currentAuthority(host.sessionId()) ?? 'stage') === 'maintain') {
         return textResult('Error: 维护回合只搬已有内容，不画图。图属于成稿段，进段后用 /ros-present。')
       }
       try {
@@ -1758,7 +1777,7 @@ export function apply(rootCtx: Context, config?: unknown): void {
    * `bash` tool call goes through, so this cannot be used to run a command that
    * touches the contract surface.
    */
-  ctx.tools.register(defineTool({
+  host.register(defineTool({
     name: 'research_run',
     description: 'Run one experiment command and write the machine half of experiments/<id>/run.yaml: exit code, wall seconds, input/output sha256, substrate. Requires an armed skill. results.json written by the command is declared in outputs with its hash.',
     parameters: {
@@ -1773,7 +1792,7 @@ export function apply(rootCtx: Context, config?: unknown): void {
     },
     output: textOutput(),
     async execute(args) {
-      const session = currentSessionId(ctx)
+      const session = host.sessionId()
       const armed = currentSkill(session)
       if (armed === undefined) {
         return textResult('Error: 跑实验要在 /ros-<stage> <要求> 里做：先敲命令开出许可，再让 AI 跑。')
@@ -1785,12 +1804,7 @@ export function apply(rootCtx: Context, config?: unknown): void {
       if (isReadOnlySkill(armed)) {
         return textResult(`Error: ${armed} 是只读技能：这一回合只给建议，不写文件、不清退、不跑实验。要动手请另敲对应的 /ros-frame、/ros-prove 或 /ros-present。`)
       }
-      const context = await resolveToolContext(
-        ctx,
-        settings,
-        typeof args.workspace === 'string' ? args.workspace : undefined,
-        typeof args.project === 'string' ? args.project : undefined,
-      )
+      const context = await host.target(args)
       const runMismatch = permitProjectMismatch(currentPermit(session)?.project, context.entry.id, armed)
       if (runMismatch !== undefined) return textResult(runMismatch)
       const root = await rootOf(context.workspace, context.entry)
@@ -1798,13 +1812,13 @@ export function apply(rootCtx: Context, config?: unknown): void {
       const command = typeof args.command === 'string' ? args.command : ''
       // The command runs with the project root as its cwd: inspect it exactly as
       // a `bash` tool call would be inspected before spawning anything.
-      const scope = await gateScope(undefined)
+      const scope = await host.gateScope()
       const verdict = inspect({ name: 'bash', args: { command, workdir: root }, scope })
       if (verdict.kind === 'deny') {
         return textResult(`Error: ${verdict.reason}`)
       }
       const stage = await readStage(root)
-      if ((currentAuthority(currentSessionId(ctx)) ?? 'stage') === 'maintain') {
+      if ((currentAuthority(host.sessionId()) ?? 'stage') === 'maintain') {
         return textResult('Error: 维护回合不跑实验。实证据由 /ros-prove 在实证段产生。')
       }
       try {
@@ -1830,11 +1844,12 @@ export function apply(rootCtx: Context, config?: unknown): void {
             : `跑完 ${result.experiment}：exit=${String(result.exitCode)}${result.timedOut ? '（超时被杀）' : ''}，用时 ${String(result.wallSeconds)} 秒`,
           `写入 experiments/${result.experiment}/run.yaml 的 machine 段（含退出码、用时、输入输出哈希）。`,
           result.outputs.length === 0
-            ? '这次没有产出可声明的结果文件：results.json 不在 experiments/<id>/ 下时不会出现在 outputs。'
+            ? '没有检测到新生成或更新的结果文件。请检查输出路径，不能沿用上次的数字。'
             : `输出：${result.outputs.map((row) => row.path).join('、')}`,
           result.stdout.trim() === '' ? '' : `stdout 尾部：\n${result.stdout.trim().split('\n').slice(-6).join('\n')}`,
           result.stderr.trim() === '' ? '' : `stderr 尾部：\n${result.stderr.trim().split('\n').slice(-6).join('\n')}`,
-          result.exitCode === 0 ? '下一步：按结果写 verdict.md，再冻结数字。' : 'exit 非零：失败已记进 run.yaml 的 failures，不能当成功的结果用。',
+          result.exitCode !== 0 ? '命令失败，已记录在 run.yaml。' :
+            result.outputs.some(row=>row.path.endsWith('/results.json')) ? '请核对结果和预注册，再写实验判决。' : '本次未记录新的 results.json，暂不判定。',
         ].filter((line) => line !== '')
         return textResult(lines.join('\n'))
       } catch (error) {
@@ -1844,12 +1859,13 @@ export function apply(rootCtx: Context, config?: unknown): void {
     },
   }))
 
-  ctx.tools.register(defineTool({
+  host.register(defineTool({
     name: 'research_compile',
     description: 'Compile paper/main.tex (latexmk, or pdflatex/xelatex twice) and return the errors and the PDF size. Writes paper/main.pdf and records it.',
     parameters: {
       engine: { type: 'string', description: 'Force an engine; default is the first one installed.', enum: ['latexmk', 'pdflatex', 'xelatex', 'lualatex'] },
       timeout_seconds: { type: 'number', description: 'Default 180.' },
+      ubuntu: { type: 'boolean', description: 'Windows only: compile with the specified TeX engine in WSL Ubuntu.' },
       project: { type: 'string', description: 'Registered project id.' },
       workspace: { type: 'string', description: 'DSH workspace id.' },
     },
@@ -1857,7 +1873,7 @@ export function apply(rootCtx: Context, config?: unknown): void {
     async execute(args) {
       // Compiling writes paper/main.pdf into a project, so it needs the same
       // permit as any other write: an armed skill, for that project.
-      const session = currentSessionId(ctx)
+      const session = host.sessionId()
       const armed = currentSkill(session)
       if (armed === undefined) {
         return textResult('Error: 编译要在 /ros-present <要求> 里做：先敲命令开出写许可，再让 AI 编译。')
@@ -1865,18 +1881,17 @@ export function apply(rootCtx: Context, config?: unknown): void {
       if (isReadOnlySkill(armed)) {
         return textResult(`Error: ${armed} 是只读技能：这一回合只给建议，不写文件、不清退、不跑实验。要动手请另敲对应的 /ros-frame、/ros-prove 或 /ros-present。`)
       }
-      const context = await resolveToolContext(
-        ctx,
-        settings,
-        typeof args.workspace === 'string' ? args.workspace : undefined,
-        typeof args.project === 'string' ? args.project : undefined,
-      )
+      const context = await host.target(args)
       const compileMismatch = permitProjectMismatch(currentPermit(session)?.project, context.entry.id, armed)
       if (compileMismatch !== undefined) return textResult(compileMismatch)
       const root = await rootOf(context.workspace, context.entry)
+      if (currentAuthority(session) === 'maintain' || await readStage(root) !== 'present')
+        return textResult('Error: 论文编译仅在成稿阶段的普通写入回合可用。')
       try {
         const result = await compileLatex({
           root,
+          skill: armed,
+          ubuntu: args.ubuntu === true,
           project: context.entry.id,
           ...(typeof args.engine === 'string' ? { engine: args.engine as never } : {}),
           ...(typeof args.timeout_seconds === 'number' ? { timeoutMs: args.timeout_seconds * 1000 } : {}),

@@ -23,6 +23,7 @@ import type { Authority } from '../kernel/capability.js'
 export const ARM_TTL_MS = 10 * 60 * 1000
 
 export interface Permit {
+  readonly rewriteOnly?: boolean
   readonly skill: string
   /**
    * What this turn may write: its own stage, or the whole project.
@@ -47,9 +48,10 @@ export interface Permit {
 const permits = new Map<string, Permit>()
 
 /** Open a permit for one session. Called only from a command handler. */
-export function arm(sessionId: string, skill: string, project?: string, authority: Authority = 'stage'): void {
+export function arm(sessionId: string, skill: string, project?: string, authority: Authority = 'stage', rewriteOnly = false): void {
   if (sessionId === '') return
   permits.set(sessionId, {
+    ...(rewriteOnly ? {rewriteOnly:true} : {}),
     skill,
     authority,
     ...(project === undefined ? {} : { project }),

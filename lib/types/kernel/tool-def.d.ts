@@ -96,6 +96,8 @@ export interface ToolOptions<Value> {
     output: ToolOutput<Value>;
     execute: (args: Record<string, unknown>) => Promise<Value> | Value;
 }
+/** Describe why a value does not match its schema, in schema-walk order. */
+export declare function violationsOf(schema: JsonSchemaNode, value: unknown, path: string): string[];
 /**
  * Build a registry-ready tool definition: compiled schemas, the declared
  * renderer, and strict validation of the arguments before they reach the body.

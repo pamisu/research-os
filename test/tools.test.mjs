@@ -412,7 +412,7 @@ test('apply() registers 12 tools, 16 commands, 7 skills, the read routes and the
   }
 })
 
-test('/ros-next arms a read-only skill and hands the model the five-line format', async () => {
+test('/ros-next arms a read-only skill and hands the model the research discussion format', async () => {
   const { ws, root } = await workspace()
   try {
     const host = mockHost(ws)
@@ -431,11 +431,13 @@ test('/ros-next arms a read-only skill and hands the model the five-line format'
     // The instruction carries the project facts and the exact output format, so
     // the shape does not depend on the model remembering the skill body.
     const instruction = delivered[0].content[0].text
-    for (const label of ['现状：', '下一步：', '理由：', '前置：', '不要做：']) {
+    for (const label of ['研究问题', '实验结果', '为什么这样判断', '下一步']) {
       assert.match(instruction, new RegExp(label), label)
     }
     assert.match(instruction, /不写合同文件/)
-    assert.match(instruction, /只给一个推荐/)
+    assert.match(instruction, /并列比较可选方向/)
+    assert.match(instruction, /保留实验判决/)
+    assert.doesNotMatch(instruction, /只给一个推荐|不要写表格/)
 
     // Arming is not writing: the project file is untouched and no stage moved.
     assert.equal(await readStage(root), 'frame')
@@ -596,7 +598,7 @@ test('the write channel is closed until a command arms it, and closes at that tu
     // a turn does not survive to the next write, and this is what the model
     // reads right before the next one. (The per-section ask is covered by the
     // cards test; this fixture writes no card section.)
-    assert.match(write.text, /文风（plan、调研、交接、回复/)
+    assert.match(write.text, /隔了一段时间回来的同事/)
 
     // A different turn's stop leaves the permit alone; its own stop clears it.
     releaseTurn('sess-1', 6)
@@ -1214,7 +1216,7 @@ test('research_run performs the run and writes the machine half of run.yaml', as
       'status: draft',
       '',
     ].join('\n'))
-    await writeFile(join(root, 'experiments/e1/results.json'), '{"experiment":"e1","seed":0,"metrics":{"escape_rate":0.16},"denominators":{"calls":150}}\n')
+    await writeFile(join(root, 'produce.cjs'), "require('node:fs').writeFileSync('experiments/e1/results.json'," + JSON.stringify('{"experiment":"e1","seed":0,"metrics":{"escape_rate":0.16},"denominators":{"calls":150}}\n') + ')')
 
     const call = async (name, args) => host.tools.get(name).execute(args, {})
     const warm = await invoke(host, 'ros-prove', '跑 e1')
@@ -1222,7 +1224,7 @@ test('research_run performs the run and writes the machine half of run.yaml', as
 
     const ran = await call('research_run', {
       experiment: 'e1',
-      command: 'node -e "process.stdout.write(\'ok\')"',
+      command: 'node produce.cjs',
       skill: 'ros-prove',
     })
     assert.match(ran.text, /跑完 e1：exit=0/)
@@ -1797,7 +1799,7 @@ test('a write records what it wrote and which card judged it', async () => {
     assert.ok(row !== undefined)
     assert.equal(typeof row.data?.sha256, 'string')
     assert.equal(typeof row.data?.cardHash, 'string')
-    assert.equal(row.data?.styleHash, 'style-9')
+    assert.equal(row.data?.styleHash, 'style-10')
   } finally {
     resetPermits()
     await rm(ws, { recursive: true, force: true })
@@ -2114,6 +2116,58 @@ test('/ros-project rebuild briefs each stage in that stage\'s own artifacts', as
       resetPermits()
       await rm(ws, { recursive: true, force: true })
     }
+  }
+})
+
+test('rewrite previews without arming, backs up before writing, and accepts only current reviewed prose', async () => {
+  const {ws,root} = await workspace()
+  const home = await mkdtemp(join(tmpdir(),'ros-backup-home-'))
+  const env = process.platform === 'win32' ? 'USERPROFILE' : 'HOME'
+  const old = process.env[env]
+  process.env[env] = home
+  try {
+    const host = mockHost(ws)
+    apply(host.ctx,{})
+    resetPermits()
+    const {stageRewrite,readRewrite}=await import('../lib/types/kernel/rebuild.js')
+    const doc = '# 旧交接\n'
+    await writeFile(join(root,'handoff.md'),doc)
+    await writeFile(join(root,'README.md'),'5. 每次只给一个主行动。\n保留正文。\n')
+    const news = '---\nat: "2026-12-21T00:00:00Z"\nstage: frame\nplan_version: 0\n---\n## 现在在哪\n正在核对论文。\n## 下一步\n先检查全文。\n## 悬而未决与坑\n'
+    const receipt = await stageRewrite(root,'handoff.md',news)
+    const ledger = () => readFile(join(root,'ledger/events.jsonl'),'utf8').catch(()=>null)
+    const before = await ledger()
+    const preview = invoke(host,'ros-project','rebuild p --preview')
+    assert.match((await preview.result).text,/只读预览/)
+    assert.equal(preview.delivered.length,0)
+    assert.equal(current('sess-1'),undefined)
+    assert.equal((await invoke(host,'ros-project','rebuild p --typo').result).kind,'error')
+    assert.equal(await ledger(),before)
+    const cmd = invoke(host,'ros-project','rebuild p --rewrite')
+    const result = await cmd.result
+    assert.equal(result.kind,'success',result.text)
+    assert.match(cmd.delivered[0].content[0].text,/本次是全文整理/)
+    const backup=result.text.split('备份和排除清单在 ')[1]
+    assert.equal(await readFile(join(backup,'project/handoff.md'),'utf8'),doc)
+    assert.match(await readFile(join(backup,'project/README.md'),'utf8'),/一个主行动/)
+    assert.match(await readFile(join(root,'README.md'),'utf8'),/由研究者决定。操作问题直接答。\n保留正文/)
+    const call = (path,more={use_draft:true}) => host.tools.get('research_write_artifact').execute({skill:'ros-rebuild',path,...more},{})
+    assert.match((await call('evidence/frozen.yaml',{content:'changed'})).text,/Error/)
+    assert.match((await call('rulings/rulings.yaml',{content:'changed'})).text,/Error/)
+    assert.match((await host.tools.get('research_retire').execute({skill:'ros-rebuild',route:'旧方向',
+      why:'只是整理',cite:'plan.md',revive_if:'证据有变化'},{})).text,/不清退/)
+    await writeFile(join(root,'handoff.md'),'他人新改动')
+    await assert.rejects(readRewrite(root,'handoff.md'),/原文已经变化/)
+    await writeFile(join(root,'handoff.md'),doc)
+    assert.match((await call('handoff.md')).text,/wrote handoff.md/)
+    assert.equal(await readFile(join(root,'handoff.md'),'utf8'),news)
+    await assert.rejects(stat(join(root,receipt.draft)),{code:'ENOENT'})
+    assert.match(await ledger(),/other\/rebuild-drafts\/handoff.md.json/)
+  } finally {
+    if(old===undefined)delete process.env[env];else process.env[env]=old
+    resetPermits()
+    await rm(home,{recursive:true,force:true})
+    await rm(ws,{recursive:true,force:true})
   }
 })
 

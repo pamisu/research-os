@@ -24,7 +24,7 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { COMMAND_NAMES } from '../lib/types/commands/index.js'
-import { loadCatalog } from '../lib/types/skills/registry.js'
+import { loadCatalog, MAX_HUMAN_SKILLS } from '../lib/types/skills/registry.js'
 import { loadCards } from '../lib/types/kernel/cards.js'
 import { STAGES } from '../lib/types/index.js'
 import { collectFacts } from './facts.mjs'
@@ -176,7 +176,11 @@ if (framework !== '') {
     const match = row.exec(framework)
     if (match === null) continue
     const lines = skill.body.split('\n').filter((line) => line.trim() !== '').length
-    framework = framework.replace(row, (line) => setCell([line], lines, skill.name))
+    framework = framework.replace(row, line => {
+      const next = line.replace(/[\d,]+(?=\s*\|\s*$)/, String(lines))
+      if (next !== line) frameworkEdits += 1
+      return next
+    })
   }
   // 2d. line counts in the file index (`## 22 文件索引`), for every path row.
   const indexStart = framework.indexOf('## 22 文件索引')
@@ -261,7 +265,7 @@ console.log('\n包内文件')
 console.log(`  OK 参考文档 ${String(facts.references)} 篇（${String(Math.round(referenceBytes / 1024))}KB）`)
 console.log(`  OK 写作卡 ${String(cards.cards.length)} 张（${String(Math.round(cardBytes / 1024))}KB）`)
 console.log(`  OK 技能正文 ${String([...catalog.skills.values()].reduce((sum, skill) => sum + Buffer.byteLength(skill.body, 'utf8'), 0))} 字节`)
-console.log(`  OK 人可见技能 ${String(catalog.human.length)} 个（上限 10）`)
+console.log(`  OK 人可见技能 ${String(catalog.human.length)} 个（上限 ${MAX_HUMAN_SKILLS}）`)
 if (catalog.errors.length > 0) {
   for (const error of catalog.errors) console.log(`  BROKEN SKILL ${error.skill}: ${error.reason}`)
 }

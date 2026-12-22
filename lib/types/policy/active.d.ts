@@ -20,6 +20,7 @@ import type { Authority } from '../kernel/capability.js';
 /** A permit that was never claimed into a turn is dropped after this long. */
 export declare const ARM_TTL_MS: number;
 export interface Permit {
+    readonly rewriteOnly?: boolean;
     readonly skill: string;
     /**
      * What this turn may write: its own stage, or the whole project.
@@ -41,7 +42,7 @@ export interface Permit {
     turn: number | null;
 }
 /** Open a permit for one session. Called only from a command handler. */
-export declare function arm(sessionId: string, skill: string, project?: string, authority?: Authority): void;
+export declare function arm(sessionId: string, skill: string, project?: string, authority?: Authority, rewriteOnly?: boolean): void;
 /** The authority class of the live permit, or `undefined` without one. */
 export declare function currentAuthority(sessionId: string | undefined): Authority | undefined;
 /** Close the permit for one session. Idempotent: safe on every turn end. */

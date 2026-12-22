@@ -5,9 +5,18 @@
 
 ## 这是什么
 
-`research-os` 是一个 DeepSeek Harness 插件：把研究工作固定成三段（立题 / 实证 / 成稿），
-用合同文件、门禁和只读工作台挡住「读摘要就否方向、跑出数就宣布成立」。仓库根目录就是插件包，
-没有 monorepo 层。
+`research-os` 以 Codex 为主要宿主，兼容 DeepSeek Harness（DSH）。两端能独立完成立题、实证和成稿，
+共用项目目录、工具、阶段检查和账本。使用方法见[双端说明书](docs/start.md)。
+
+## 开发交接
+
+当前优先让研究者用真实项目走完整个流程。先观察能否从方案、交接和证据复原进展，
+再根据实际困难决定改什么。工作台暂缓。整理旧项目时，保留实验原判和研究者决定。
+方法表现不佳时，核对实验条件，讲清可能原因、可尝试的改进和能区分这些解释的对照。
+
+Codex 正式操作由会话内的 `research_submit` 和 `research_decide` 接收，DSH 沿用会话命令。
+两端共用 `registerCommands` 与 `registerResearchTools`。命令行只提供查询和草稿操作。
+自动化测试模拟研究者的确认和取消。实际桌面交互与长程研究效果仍需在使用中验证。
 
 ## 五条硬规则
 
@@ -27,7 +36,7 @@
 
 ```sh
 pnpm install        # 开发依赖从 registry 取（@deepseek-ai/* 都是公开包），不需要本机 DSH 路径
-pnpm build          # tsc 出 lib/types，tsdown 出 lib/index.js 与 lib/client.js
+pnpm build          # 生成 lib/ 和 Codex 运行文件，复制共用资料
 pnpm test           # 导入 lib/types/**：先 build 再 test
 pnpm run facts      # 文档引用的所有计数
 pnpm run align      # 文档与代码对齐
@@ -46,18 +55,21 @@ pnpm run accept     # 单入口写通道验收（不联网、不起服务器）
 ## 结构
 
 ```text
-src/index.ts              插件装配：路由、12 个工具、提示段、命令包装、两个钩子
-src/commands/index.ts     16 条 /ros-* 命令与 permit 生命周期
+src/index.ts              DSH 插件装配与两端共用的工具
+src/commands/index.ts     /ros-* 命令与 permit 生命周期
+src/codex/                项目读取、会话确认和正式执行
+codex/                    Codex 插件包，含独立技能、运行文件和构建时复制的共用资料
+.agents/plugins/          Codex 本地插件市场入口
 src/policy/               permit 表；工具 pre-execute 的写门禁
 src/kernel/               内核：阶段机、门禁、schema、审计、写作卡、词表、清退、哈希、LaTeX…
 src/state.ts              只读投影，界面与工具共用
 src/client/               浏览器半：Dock、Panel、Dashboard、story、charts、styles
-skills/                   8 个技能（SKILL.md + manifest.yaml + evals/），references/ 是按需加载的流程文档
-cards/                    9 张写作卡
+skills/                   DSH 技能与评测，references/ 是共用流程文档
+cards/                    写作卡
 lexicon/                  全局词表（项目会拷一份）
-evals/fixtures/           五份能过自己门禁的项目，验收与演示都从这里生成
+evals/fixtures/           各阶段的项目样例，包含检查通过和未通过的情况
 scripts/                  facts、align、style、eval、验收、图表
-test/                     283 个用例
+test/                     两端及内核的回归测试
 docs/                     架构、框架详解、使用手册、文风、权限模型、暂缓项
 ```
 
@@ -77,15 +89,18 @@ docs/                     架构、框架详解、使用手册、文风、权限
 
 ## 发布
 
-版本停在 `0.0.x`，未发布到任何 registry；仓库公开在 github.com/pamisu/research-os。profile 按**仓库的 git 地址**装，装的是仓库里
-提交过的那份构建产物：
+日常提交、重装和文档整理沿用现有版本。准备发版时按改动影响决定版本号，小修优先使用补丁版本。
+Codex 版本见 `codex/.codex-plugin/plugin.json`，DSH 版本见 `package.json`。修改共用资料时编辑
+`cards/`、`lexicon/` 与 `skills/references/`，运行构建后将更新的副本随 `codex/` 一起提交。
+
+DSH profile 按公开仓库的 Git 地址安装，读取已提交的构建产物。
 
 ```sh
 dsh plugin --profile web add "git+https://github.com/pamisu/research-os.git#<commit>"
 ```
 
-改完代码的发布流程：改版本号（`0.0.2`、`0.0.3`…）、`pnpm build`、把 `src/` 与 `lib/` 一起提交
-并推送，再在 Plugins 页删掉旧的、装新的（地址带新的 commit），重启 `dsh web`。
+改完代码先构建和测试，再将源码和构建产物一起提交。更新已安装的 DSH 插件时，
+使用新提交的地址，结束手头工作后重启 `dsh web`。
 
 profile 记的是 `git+https://…#<commit>`，仓库公开，换一台机器不需要凭据就能装回同一份。
 **不要**用 `link:` 指向源码目录，那样 profile 会跟着这个文件夹的路径走。

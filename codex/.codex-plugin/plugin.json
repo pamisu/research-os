@@ -1,0 +1,17 @@
+{
+  "name": "research-os",
+  "version": "0.4.0",
+  "mcpServers": "./.mcp.json",
+  "description": "新建和迁移科研项目，查新、改进方法、执行实验、写作和交接。",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Research OS",
+    "shortDescription": "从实验和论文中找出值得尝试的新方法，接续上次讨论。",
+    "category": "Productivity",
+    "defaultPrompt": [
+      "接手当前科研项目。上次做到了哪里？哪一个判断最值得重新检查？",
+      "把这次失败当作设计线索，比较值得尝试的改进。",
+      "查一下最接近的正式论文，哪些问题仍值得解决？"
+    ]
+  }
+}

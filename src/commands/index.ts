@@ -12,6 +12,7 @@
  * model to do between the keystroke and the file.
  */
 import { randomUUID } from 'node:crypto'
+import { inspectRebuild, backupRebuild, rebuildSummary, refreshGuides } from '../kernel/rebuild.js'
 import { lstat, mkdir, readFile, readdir, rename as renamePath, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { dump, load } from 'js-yaml'
@@ -251,14 +252,8 @@ export function buildInstruction(skill: string, rawInput: string, context: Proje
   ]
   if (skill === 'ros-next') {
     lines.push(
-      '── 输出格式（照抄这五个标签，按顺序各一行，不要加别的小节、不要写表格）──',
-      '现状：<两三句，指到阶段、门禁、缺什么、交接状态、最近一条账本>',
-      '下一步：<一行命令，原样可复制，不带引号>',
-      '理由：<一句，指到上面哪个事实>',
-      '前置：<这条命令要成还差什么；没有就写 无>',
-      '不要做：<这一轮明确别碰的东西；没有就写 无>',
-      '',
-      '只给一个推荐。第二条只能写成“如果 A 不成立，才 B”，不许并列三个。',
+      '问命令时给可复制的命令和理由。问研究方向时，按研究问题、实验结果（有数据才列）、为什么这样判断、下一步来讲。',
+      '保留实验判决，找出尚未检验的解释和有希望的新设计。并列比较可选方向、预期差别和代价，说明推荐理由和什么结果会改变选择。由研究者决定。',
       '',
     )
   }
@@ -517,6 +512,7 @@ async function startRebuildTurn(
   verb: '重建' | '接管',
   unmapped: readonly string[],
   receipt: readonly string[] = [],
+  rewriteOnly = false,
 ): Promise<{ skill: string; missing: string[] }> {
   let context: ProjectContext | null = null
   try {
@@ -546,7 +542,7 @@ async function startRebuildTurn(
   // reader that stops early reads the stage scope line and never learns that
   // this turn may write all three stages.
   blocks.push(maintenance, scanned)
-  const brief = blocks.join('\n\n')
+  const brief = rewriteOnly ? blocks[0] + '\n仅整理现有研究文稿。实验及证据材料只读。' : blocks.join('\n\n')
   const instruction = context === null
     ? [
       `[Research OS 会话命令] skill=${skill}`,
@@ -558,7 +554,7 @@ async function startRebuildTurn(
       '这一轮读完就在回复末尾报三行：这次写了什么、还缺什么、下一步。',
     ].join('\n')
     : buildInstruction(skill, rebuildRequest(entry.id, verb), context, brief)
-  arm(invocation.agent.id, skill, entry.id, 'maintain')
+  arm(invocation.agent.id, skill, entry.id, 'maintain', rewriteOnly)
   await appendEvent(root, {
     type: 'skill.start',
     actor: 'ai',
@@ -908,7 +904,7 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
   }
   skillCommand('ros-review', 'ros-review', '跨阶段反方评审：claim-evidence 链、引用、复现。', '要审的对象（自然语言）')
   skillCommand('ros-session', 'ros-session', '会话交接：把这一轮做到哪、卡在哪、下一步写成一页，新会话接着干。', '记录交接 | 接手继续（自然语言）')
-  skillCommand('ros-next', 'ros-next', '读出项目现状，回答“下一步做什么”：一个动作、一条要人敲的命令、一句理由。这一回合只读。', '你的问题（自然语言，可以省略）')
+  skillCommand('ros-next', 'ros-next', '只读讨论下一步。可以问操作命令，也可以比较研究方向。', '你的问题（自然语言，可以省略）')
   skillCommand('ros-check', 'ros-check', '人读的文字体检：文风、术语、句长。默认只跑确定性检查，人说“逐句”才起子智能体；只出清单，不改文件。', '要查的文件或文本（可省略）')
 
 
@@ -1663,7 +1659,10 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
    */
   const rebuildProject = async (host: CommandHost, invocation: CommandInvocation, input: string): Promise<CommandResult> => {
     const agentId = invocation.agent.id
-    const { head: id } = firstToken(input)
+    const { head: id, rest: mode } = firstToken(input)
+    if (mode && mode !== '--preview' && mode !== '--rewrite') {
+      return {kind:'error', text:'用法 /ros-project rebuild <id> [--preview 或 --rewrite]。没有修改项目。'}
+    }
     const workspace = await host.resolveWorkspace(agentId)
     let entry: ProjectEntry | undefined
     if (id === '') {
@@ -1687,6 +1686,24 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
       return { kind: 'error', text: errorText(error) }
     }
     if (!info.exists) return { kind: 'error', text: `项目目录不存在：${entry.root}。重建不能凭空造内容` }
+    if (mode) {
+      try {
+        const report = await inspectRebuild(info.absolute)
+        const summary = rebuildSummary(report.summary)
+        if (mode === '--preview') return {kind:'success',text:'只读预览 · '+entry.id+'\n'+summary+
+          '\n确认后由人输入 /ros-project rebuild '+entry.id+' --rewrite'}
+        if (entry.lifecycle !== 'active') return {kind:'error',text:'请先完成项目接管，再改写活动文档。'}
+        const backup = await backupRebuild(info.absolute,entry.id,report)
+        const updated = await refreshGuides(info.absolute,backup)
+        await startRebuildTurn(invocation,workspace,entry,'重建',[],[
+          '已核对备份 '+backup+'。排除版本库内部、私密与依赖目录，清单见 manifest.json。已更新旧模板 '+(updated.join('、') || '无'),
+          summary,
+          '本次是全文整理。按 ros-rebuild 的改写流程读完活动文档和仍影响研究的旧材料，按原证据重写。禁止修改实验原件、历史判决、人的裁决和阶段。先阅读旧稿，再处理草稿。检查原有文风、重复段落和与当前选择矛盾的退路。',
+          '有 Codex 草稿时，核对 other/rebuild-drafts/ 下对应文件与原件，确认内容后用 research_write_artifact 的 use_draft=true 代替 content。没有草稿就按原文写。结束时检查门禁并列明保留、改写、删除和待确认各项。',
+        ],true)
+        return {kind:'success',text:'已启动文档整理。备份和排除清单在 '+backup}
+      } catch (error) { return {kind:'error',text:'文档整理未完成。'+errorText(error)} }
+    }
     // The writing half of the pair `/ros-doctor` previews: same list, one does
     // it and the other says what it would do.
     const { fixed, migration } = await repairProjectFiles(

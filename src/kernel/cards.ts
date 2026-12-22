@@ -300,7 +300,7 @@ export function renderCard(card: Card): string {
   lines.push(`【写作卡】${card.title} → ${card.path}`)
   lines.push(`用途：${card.purpose}`)
   lines.push('先定词：每节的用词来自你的项目用词表（other/assets/glossary.md）。遇到没有词的概念，先补一行再写，不要顺手造。')
-  lines.push('卡里的例句示范论据怎么摆（数字、分母、对照），不示范句长：句长照 other/assets/voice-examples.md 里的示例段落，你的领域词以项目用词表为准。')
+  lines.push('例句只示范如何摆出证据。解释对照为何有用，读者才知道这些数字能回答什么问题。')
   if (card.note !== undefined) lines.push(`注意：${card.note}`)
   if (card.guide !== undefined) lines.push(`篇幅：${card.guide}`)
   card.sections.forEach((section, index) => {

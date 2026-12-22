@@ -174,7 +174,7 @@ export interface ToolOptions<Value> {
 }
 
 /** Describe why a value does not match its schema, in schema-walk order. */
-function violationsOf(schema: JsonSchemaNode, value: unknown, path: string): string[] {
+export function violationsOf(schema: JsonSchemaNode, value: unknown, path: string): string[] {
   const issues: string[] = []
   const type = schema.type
   if (type === 'object') {

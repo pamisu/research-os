@@ -1,6 +1,6 @@
 {
   "name": "research-os",
-  "version": "0.0.3",
+  "version": "0.0.5",
   "private": true,
   "description": "A DeepSeek Harness plugin for a fixed research workflow: three stages, a file contract, and a read-only workbench.",
   "license": "MIT",
@@ -44,7 +44,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && tsdown && tsdown -c tsdown.client.config.ts",
+    "build": "tsc -p tsconfig.json && tsdown && tsdown -c tsdown.client.config.ts && tsdown -c tsdown.codex.config.ts && node scripts/codex-assets.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node --test test/*.test.mjs",
     "eval": "node scripts/skill-eval.mjs",

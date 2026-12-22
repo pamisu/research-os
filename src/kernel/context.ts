@@ -11,7 +11,7 @@
  * or in the artifacts themselves — the three ledgers are summarised, never
  * copied.
  */
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
 import type { ProjectEntry } from '../registry.js'
 import { normalizeProjectRoot, readProjectYaml } from '../registry.js'
@@ -273,7 +273,10 @@ export async function buildContext(
     ],
     forbid: [...FORBID],
   }
-  return { ...context, text: renderText(context) }
+  const discussion = await lstat(resolve(root,'other/assets/research-discussion.md')).catch(() => null)
+  const hint = discussion?.isFile() && discussion.nlink === 1
+    ? '\n上次讨论在 other/assets/research-discussion.md。核对当前方案与交接后再参考。未执行的建议不能当成实验或裁决。' : ''
+  return { ...context, text: renderText(context) + hint }
 }
 
 export function workspaceTitle(path: string): string {

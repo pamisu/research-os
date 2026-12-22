@@ -3,11 +3,13 @@
 仓库里的文档分三类：**活的**（跟代码一起改）、**给人用的**（用的时候才翻）、**故意不做的**。
 想知道某份文件该不该读、会不会过期，看这一张表。
 
-## 1. 四个入口
+## 1. 从这里开始
 
 | 想干什么 | 看哪里 |
 |---|---|
 | 先知道这是个什么东西、怎么装 | 根目录 [README.md](../README.md) |
+| 迁移已有项目，在 Codex 和 DSH 之间切换 | [双端说明书](start.md) |
+| 在 Codex 中接手项目、改进方法和正式执行 | [codex.md](codex.md) |
 | 一张图看懂分层、三段与门禁、武装回合、词表 | [architecture.md](architecture.md) |
 | 从上到下搞懂整个框架：不变量、门禁、内核逐个文件、审计 117 条 | [framework.md](framework.md) |
 | 装好之后每天按什么顺序点 | [USER-GUIDE.md](USER-GUIDE.md) |
@@ -35,7 +37,7 @@
 
 ## 4. 不在这里的东西
 
-- 构建产物 `lib/`、依赖 `node_modules/`、打包出来的 `*.tgz`：不提交。
+- 依赖 `node_modules/` 和本地安装包 `*.tgz` 留在本机。仓库包含安装所需的 `lib/` 和 `codex/`。
 - 工作区注册表 `.research-os/`、演示项目 `projects/` `demo/` `human-test-demo/`：
   是本机的开发数据，不是插件的一部分，已在 `.gitignore` 里。
 - 会话交接 `handoff.md`：属于某个研究项目，写在各项目根目录，不在插件仓库里。

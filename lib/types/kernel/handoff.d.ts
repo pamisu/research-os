@@ -24,6 +24,8 @@ export interface HandoffView extends Handoff {
     readonly stale: boolean;
     readonly reasons: readonly string[];
 }
+/** Use the same heading rules for the human-readable progress and validation. */
+export declare function handoffProgress(text: string): string | undefined;
 /** Read and parse `handoff.md`. Absent is not an error; malformed is. */
 export declare function readHandoff(root: string): Promise<HandoffRead>;
 /**

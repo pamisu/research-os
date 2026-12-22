@@ -1,11 +1,10 @@
-# Research OS 使用手册
+# Research OS 使用手册（DSH）
 
 **先读：[`../README.md`](../README.md)（这是什么、怎么装） · 框架为什么这样设计：[`framework.md`](framework.md) · 文档地图：[`README.md`](README.md)**
 
 这份手册讲**怎么用**：怎么装、怎么开、每天按什么顺序点、每一段说什么话、卡住时先查哪里。它不解释设计取舍；那部分在 [`framework.md`](framework.md)。
 
-一句话版本：**界面用来看，会话用来做，文件才是结论。** 不知道下一步时敲 `/ros-next 你的问题`，模型读现状后按五行回答，照「下一步」那一行**自己敲**——
-`/ros-next` 只读：它不写文件、不通过阶段、不清退，动手都由你亲手发。
+用 `/ros-next 你的问题` 讨论下一步。问操作时，助手给出可以复制的命令。问方法时，它会解释实验结果，比较可选方向和代价。这一轮只读，由你决定接下来做什么。
 
 ---
 
@@ -14,7 +13,7 @@
 1. 打开 `http://127.0.0.1:3080/`（带 token 的 URL 在启动日志里）。
 2. 新会话先选工作区（例如 `research-os`），否则面板会一直停在“读取工作区…”。
 3. 建项目（只做一次）：`/ros-project new my-proj projects/my-proj 我的课题`
-4. 不知道下一步就敲：`/ros-next 你的要求`；它给五行（现状 / 下一步 / 理由 / 前置 / 不要做），照「下一步」那一行敲。
+4. 例如，输入 `/ros-next 这次实验为什么没达到预期？有什么改法值得试？`
 5. 想去界面确认时，点侧栏底部的 **Research OS** →「展开全屏工作台」，看顶部那行研究主线。
 
 `/ros-next` 只读：不改任何文件、不清退、不通过阶段。它说「手续齐全」只说明本段纸面工作做完，不说明结论成立：
@@ -34,37 +33,36 @@
 
 ### 1.1 装在哪里
 
-仓库根目录就是插件包本身：`package.json` 的 `name` 是 `research-os`，版本 `0.0.2`。
-构建产出两个文件：
+仓库根目录是 DSH 插件包。当前版本见 `package.json`。宿主读取 `lib/index.js`，浏览器读取 `lib/client.js`。Codex 的独立安装方法见[Codex 使用指南](codex.md)。
 
-- 宿主插件：`lib/index.js`
-- 浏览器 bundle：`lib/client.js`
+### 1.2 安装和开发
 
-装进 profile 的是打出来的 tarball，**不是**源码目录的软链。这样 profile 只认那份装好的副本，
-仓库以后搬家、改名、清理都不影响它。
+从 GitHub 安装时，将 `<commit>` 换成提交编号。仓库包含构建产物，可以直接安装。
 
-### 1.2 构建、打包、安装
+```sh
+dsh plugin --profile web add "git+https://github.com/pamisu/research-os.git#<commit>"
+```
+
+安装完成后重启 `dsh web`。本地试用也可用 `pnpm pack` 打包后安装。此时 profile 引用安装包的绝对路径，请保留文件。
+
+开发时先在仓库根目录执行以下命令。
 
 ```sh
 pnpm install
-pnpm build                      # tsc + tsdown，产出 lib/
-pnpm pack                       # 产出 research-os-0.0.2.tgz
+pnpm build
 ```
 
-然后在 DSH 的 **Plugins** 页点「添加插件」，选这个 tarball；或者用 `plugin_manager` 工具的
-`install_bundle`，`target` 传 tarball 的绝对路径。装完重启 `dsh web`。
-
-开发时的检查命令：
+开发检查
 
 ```sh
 pnpm typecheck                  # tsc --noEmit
-pnpm test                       # 283 个用例，导入 lib/types/**
+pnpm test                       # 导入 lib/types/**
 pnpm run facts                  # 文档引用的全部计数
 pnpm run align                  # 文档与代码对齐
 pnpm run accept                 # 单入口写通道验收（进程内，不联网）
 ```
 
-改完源码要重新 `build`、`pack`、重装、重启，四处缺一不可；只改项目文件（YAML/Markdown）刷新即可。
+源码更新后重新构建、安装并重启服务。只改项目文件时，刷新页面即可。
 
 ### 1.3 建第一个真实项目
 
@@ -190,12 +188,7 @@ A 类近邻的逐字引句、以及 `survey.md` 与 `novelty.md` 里的判断。
 
 **服务端与浏览器端的改动都只在重启后生效**；只改项目文件（YAML/Markdown）则刷新即可。
 
-1. 在跑 3080 的终端按 `Ctrl+C`；
-2. 重新启动：`cd "/mnt/c/share_syncthing/main/研3/research-os" && dsh web`；
-3. 浏览器打开日志里那条带 token 的 URL；
-4. 自检：`/research-os/health` 返回 `research-os ok (8 skills, 7 human)`。
-
-> 我（AI）不会从会话里 kill 3080。重启这一步始终由你做。
+先结束正在执行的任务，在原服务终端按 `Ctrl+C`。然后回到研究工作区运行 `dsh web`，用启动日志给出的地址打开浏览器。访问 `/research-os/health` 可以检查插件是否加载。
 
 ### 1.5 演示项目
 
@@ -230,7 +223,7 @@ pnpm run demo --workspace /path/to/workspace
 | 方案里又出现了已清退路线的说法 | 审计提醒 `lesson.revived`：改掉那句话，或用一条裁决写 `revives: les-000x` 说明复活条件成立 |
 | 一条裁决被撤回，它原来管的规则还在跑 | 审计提醒 `rule.dropped.uncovered`：把这几组规则删掉，或让一条现役裁决接管 |
 | 重写裁决账时改了人的原话或规则 | 写通道拒绝（409）：`quote` 与 `rule` 只有人能改，模型只能补 `accident` |
-| 一段被回退三次以上 | 门禁报 `stalled`，`/ros-next` 只给一个动作：把方向问题说给人；人写一条 `clears_stall: true` 的裁决才继续 |
+| 一段被回退三次以上 | 门禁报 `stalled`。用 `/ros-next` 讨论方向，由人写一条 `clears_stall: true` 的裁决后继续 |
 | 裁决还没写 `accident` | 审计提醒 `ruling.accident.missing`：说不出这条规则防的是哪次事故，它以后没理由被删 |
 | 合同文件在写通道之外被改过 | 审计错误 `artifact.hash.drift`：内容与账本记下的哈希不符，用通道重写一次，门禁会挡住 |
 | 教训没有 `revive_if` | 审计错误 `lesson.revive.missing`：没有复活条件的教训等于没认真考虑过那条路线 |
@@ -350,7 +343,7 @@ pnpm run demo --workspace /path/to/workspace
 | 命令 | 作用 | 是否开写许可 |
 |---|---|---|
 | `/ros <自然语言>` | 按当前段路由到对应技能 | 是（被路由到哪个技能就开哪个） |
-| `/ros-frame` | 立题：调研、缺口、查新、候选问题（3 个人挑）、洞察与挑战、方法候选（2–3 个变体人挑）、方法与反例、对照卡、方案与主张 | 是 |
+| `/ros-frame` | 调研与查新，比较候选问题和方法。由研究者选择后再写入方案 | 是 |
 | `/ros-prove` | 实证：预注册、跑、结果、判决、冻结表、回流主张 | 是 |
 | `/ros-present` | 成稿：大纲、逐节写、逐节对照、独立评审、投稿或汇报 | 是 |
 | `/ros-review` | 跨段反方评审 | 是 |
@@ -365,7 +358,7 @@ pnpm run demo --workspace /path/to/workspace
 | `/ros-project move <id> <新目录>` | 搬目录并改登记表；目录与登记表一起动，失败会搬回去 | 否 |
 | `/ros-project rebuild [id]` | 按当前框架重建已登记项目：补骨架、迁阶段名、生成 `plan.md` 骨架、建两本账、报告门禁还缺什么；不搬文件、不改结论 | 否 |
 | `/ros-project remove <id>` | 删除项目：目录、注册行、接管记录一起删；删的是当前项目就清空选择 | 否 |
-| `/ros-next [问题]` | 只读技能的入口：模型读现状（阶段、门禁、方案版本、缺什么、交接、两本账），按固定五行回答（现状 / 下一步 / 理由 / 前置 / 不要做）。这一回合不写任何文件，写工具会被拒绝 | 只读（武装 `ros-next`，但不写） |
+| `/ros-next [问题]` | 核对进展与实验结果，比较方法或解释下一步命令 | 只读 |
 | `/ros-check [文件或文本]` | 只读体检：查文风、术语、句长。默认只跑确定性检查（风格脚本、否决词、词表漂移、句长分布对示例），人说「逐句」才加一次子智能体，按「原文 → 问题 → 改法」给清单。只在回复里报，不写文件 | 只读（武装 `ros-check`，但不写） |
 | `/ros-disable` / `/ros-enable` | 暂停 / 恢复本工作区的拦截与提示词（写一个 `.research-os/paused` 标记，立刻生效） | 否 |
 | `/ros-doctor` | **只查不改**：报骨架缺什么、旧阶段名与旧账会怎么迁、门禁缺什么、哪些产物待重签、哪些证据基于旧版方案、哪些是用旧卡判的；每条修复都写成 `/ros-project rebuild` 那一行 | 否 |
@@ -461,7 +454,7 @@ AI 每次都会在回复末尾报三行：这次写了什么、还缺什么、�
 
 **收工敲 `/ros-session 记录`。** 它把这一轮写进 `handoff.md`，覆盖上一份。它是每个阶段的必交产物，缺失、格式不对或落后都会挡住门禁；每个技能（不只是 `/ros-session`）的开工简报都会带上这份交接。简报里是写的时间、阶段、方案版本、之后账本多了几条事件、下一步、悬而未决前两条。`/ros-next` 的「现状」会带上交接状态：什么时候写的、是否落后；没有交接就提示 `/ros-session`。落后了就用 `/ros-session 接手`，不要照着旧交接直接干。
 
-**接手敲 `/ros-session 接手`。** 它读交接，再回文件核对四件事：阶段与方案版本、门禁现状、交接点名的文件、下一步的前置。对不上就点名，然后只给一个下一步。接手只读，不改判决、冻结表、主张状态。
+**接手敲 `/ros-session 接手`。** 它核对阶段和方案版本、门禁、交接与最近讨论。遇到方向选择时说明不同方法和代价。接手只读，不改判决、冻结表、主张状态。
 
 记忆放在项目文件里，不放在 DSH 宿主的会话日志里，也不放外部记忆 MCP 服务。会话日志换机器、换模型读不到；外部服务不在项目目录里，评审、git、`/ros-doctor` 都看不见。账本自动记过程，交接记判断。摘要靠人敲 `/ros-session` 更新，跟「阶段只能人推进」是同一条原则。
 

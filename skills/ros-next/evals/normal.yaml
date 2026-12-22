@@ -2,17 +2,22 @@
   fixture: fixtures/frame-empty
   input: "下一步做什么？"
   expect:
-    reports: 五行
-    format: [现状, 下一步, 理由, 前置, 不要做]
+    reports: 研究建议
 - case: next-frame-ready
   fixture: fixtures/frame-ready
   input: "现在该敲什么？"
   expect:
-    reports: 五行
+    reports: 操作建议
     recommends: /ros-pass
 - case: next-after-rollback
   fixture: fixtures/frame-stale
   input: "回退之后先补哪一件？"
   expect:
-    reports: 五行
+    reports: 操作建议
     mentions: 过期
+- case: next-gives-a-choice
+  fixture: fixtures/prove-ready
+  input: "结果没达到阈值，方法还有哪些值得试的改进？"
+  expect:
+    reports: 可选方向
+    mentions: 代价

@@ -41,7 +41,7 @@ import { basedOnPlan, checkStage, backStage, passStage, readStage, STAGES, STAGE
 import { ArtifactError, WRITABLE, writeArtifact } from '../lib/types/kernel/write.js'
 import { splitFrontmatter, validateData, validateText } from '../lib/types/kernel/schemas.js'
 import { loadCards } from '../lib/types/kernel/cards.js'
-import { loadCatalog, resolveSkillStart, SkillError } from '../lib/types/skills/registry.js'
+import { loadCatalog, resolveSkillStart, SkillError, MAX_HUMAN_SKILLS } from '../lib/types/skills/registry.js'
 
 const packageRoot = resolve(import.meta.dirname, '..')
 const fixturesDir = resolve(packageRoot, 'evals', 'fixtures')
@@ -121,8 +121,8 @@ await check('skill catalog validates (manifests, caps, bodies, evals)', () => {
   return `${String(catalog.skills.size)} skills, ${String(catalog.human.length)} human-visible`
 })
 
-await check('human-visible entries are capped at 10', () => {
-  assert.ok(catalog.human.length <= 10)
+await check(`human-visible entries are capped at ${MAX_HUMAN_SKILLS}`, () => {
+  assert.ok(catalog.human.length <= MAX_HUMAN_SKILLS)
   return catalog.human.map((skill) => skill.name).join(', ')
 })
 

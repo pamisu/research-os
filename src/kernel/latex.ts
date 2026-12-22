@@ -42,6 +42,7 @@ export function detectEngine(preferred?: string): LatexEngine | undefined {
 
 export interface CompileInput {
   readonly root: string
+  readonly ubuntu?: boolean
   readonly engine?: LatexEngine
   readonly timeoutMs?: number
   readonly project?: string
@@ -78,6 +79,8 @@ export async function compileLatex(input: CompileInput): Promise<CompileResult> 
   const paperDir = join(input.root, 'paper')
   const tex = await stat(join(paperDir, 'main.tex')).catch(() => null)
   if (tex === null) throw new Error('paper/main.tex 不存在')
+  if (input.ubuntu && (process.platform !== 'win32' || !input.engine))
+    throw Error('通过 WSL 编译时，请在 Windows 上明确指定 Ubuntu 中的 TeX 引擎。')
   const engine = input.engine ?? detectEngine()
   if (engine === undefined) {
     throw new Error('没有可用的 LaTeX 引擎（找过 latexmk / pdflatex / xelatex / lualatex）；装 TeX Live 或把引擎放进 PATH')
@@ -90,7 +93,13 @@ export async function compileLatex(input: CompileInput): Promise<CompileResult> 
   const passes = engine === 'latexmk' ? 1 : 2
   for (let pass = 0; pass < passes; pass += 1) {
     try {
-      const result = await run(engine, argsFor(engine), { cwd: paperDir, timeout, maxBuffer: 16 * 1024 * 1024 })
+      // The login shell picks up TinyTeX's PATH. Keep arguments out of shell source.
+      const args = input.ubuntu
+        ? ['-d','Ubuntu','--exec','bash','-lc','exec "$@"','ros-tex',engine,...argsFor(engine)]
+        : argsFor(engine)
+      const result = await run(input.ubuntu ? 'wsl.exe' : engine, args, {
+        cwd: paperDir, timeout, maxBuffer: 16 * 1024 * 1024, windowsHide: true,
+      })
       output += `${result.stdout}\n${result.stderr}`
       exitCode = 0
     } catch (error) {
@@ -115,7 +124,7 @@ export async function compileLatex(input: CompileInput): Promise<CompileResult> 
       ...(input.project === undefined ? {} : { project: input.project }),
       ...(input.skill === undefined ? {} : { skill: input.skill }),
       generated: ['paper/main.pdf'],
-      data: { kind: 'compile', engine, bytes: pdf.size },
+      data: { kind: 'compile', engine, bytes: pdf.size, ...(input.ubuntu ? { platform: 'WSL Ubuntu' } : {}) },
     }).catch(() => null)
   }
   const tail = output.split('\n').filter((line) => line.trim() !== '').slice(-12).join('\n')

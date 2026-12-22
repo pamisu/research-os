@@ -1,0 +1,149 @@
+# 全局词库：计算机 · 网络安全 · 人工智能。
+#
+# 这一张是全领域的公共表，不按具体课题分：方法词、安全词、网络词放在一起，
+# 因为同一个课题往往会跨过来。一行一个概念：英文原名｜本领域用词｜一句白话。
+#
+# 它变得慢，但不是不变的。项目里把某个词标成「领域」范围（见用词表的第 4 列），
+# 就是提名它进这张表；攒够了由人决定加不加，所以这里的改动是低频的。
+field: cs-security-ai
+label: 计算机 · 网络安全 · 人工智能
+entries:
+  # ── 通用研究方法（各领域都用） ──
+  - {concept: baseline, term: 基线, definition: 用来对照的最简做法，越强越好}
+  - {concept: ablation, term: 消融, definition: 去掉一个组件看结果怎么变，用来定位贡献}
+  - {concept: denominator, term: 分母, definition: 比率底下那个数；分母不同，两个百分比不能直接比}
+  - {concept: metric, term: 指标, definition: 用来衡量成不成的那个数}
+  - {concept: proxy metric, term: 代理指标, definition: 真正想测的东西测不到时，退而求其次测的那个量}
+  - {concept: effect size, term: 效应量, definition: 差多少，而不是「是否显著」}
+  - {concept: confidence interval, term: 置信区间, definition: 结果的抖动范围，比点估计更能说明稳不稳}
+  - {concept: statistical significance, term: 统计显著性, definition: 在「其实没差别」的假设下，看到这个结果的概率有多小}
+  - {concept: confound, term: 混杂因素, definition: 另一个也能解释同样结果的原因}
+  - {concept: control group, term: 对照组, definition: 只差一个变量的另一组，用来隔离这个变量}
+  - {concept: selection bias, term: 选择偏差, definition: 样本不是随机来的，于是结论只对这类样本成立}
+  - {concept: ceiling effect, term: 天花板效应, definition: 指标接近上限，再改进也看不出来}
+  - {concept: saturation, term: 饱和, definition: 继续加投入换不来提升的状态}
+  - {concept: threat to validity, term: 效度威胁, definition: 会让结论不成立的那些条件}
+  - {concept: limitation, term: 局限, definition: 结论不覆盖的范围}
+  - {concept: scope, term: 适用范围, definition: 这条结论在哪些条件下成立}
+  - {concept: hypothesis, term: 假设, definition: 可以被一次实验推翻的一句陈述}
+  - {concept: falsification, term: 证伪, definition: 什么样的结果会让我放弃这条主张}
+  - {concept: pre-registration, term: 预注册, definition: 动手之前把阈值、指标和停止条件写死}
+  - {concept: pilot run, term: 试点运行, definition: 小规模先跑一次，看这条路有没有信号}
+  - {concept: mechanism, term: 机制, definition: 为什么这个做法会有效的那条因果链}
+  - {concept: generalization, term: 泛化, definition: 出了实验条件还成立}
+  - {concept: distribution shift, term: 分布漂移, definition: 上线之后的数据分布与开发时不同}
+  - {concept: domain adaptation, term: 领域适配, definition: 把在一个领域学到的东西搬到另一个领域}
+  - {concept: reproducibility, term: 可复现性, definition: 别人照着记录能跑出同一个数}
+  - {concept: seed, term: 随机种子, definition: 决定随机性的一份输入；换种子结果会变多少本身就是结论}
+  - {concept: dataset split, term: 数据划分, definition: 训练、验证、测试各用什么数据，怎么切}
+  - {concept: held-out set, term: 留出集, definition: 完全不参与调参的那部分数据}
+  - {concept: ground truth, term: 真值, definition: 用来对照的标准答案}
+  - {concept: oracle, term: 判官, definition: 能对一次结果给出对错判断的东西，可以是人、规则或另一个模型}
+  - {concept: annotation, term: 标注, definition: 由人给数据打上正确答案}
+  - {concept: inter-annotator agreement, term: 标注一致性, definition: 两个标注者对同一条给出相同答案的比例}
+  - {concept: benchmark, term: 基准, definition: 固定的任务集与评分口径}
+  - {concept: baseline strength, term: 基线强度, definition: 基线有多难被超过；弱基线上的提升不算提升}
+  - {concept: overhead, term: 额外开销, definition: 为了这个方法多付出去的那部分代价}
+  - {concept: latency, term: 延迟, definition: 从请求到给出结果的时间}
+  - {concept: throughput, term: 吞吐, definition: 单位时间内能处理多少}
+  - {concept: scalability, term: 可扩展性, definition: 数据或负载变大之后还成不成立}
+  - {concept: novelty, term: 新颖性, definition: 和最近那篇的差别在哪一个实验上}
+  - {concept: delta, term: 增量, definition: 相对已有工作真正多做出来的那一步}
+  - {concept: claim, term: 主张, definition: 一句可以被证据支持或推翻的陈述}
+  - {concept: evidence, term: 证据, definition: 支持或推翻一条主张的东西，必须能指到文件}
+  - {concept: related work, term: 相关工作, definition: 别人做到哪一步，读完要知道自己站在谁的延长线上}
+  # ── 安全与智能体 ──
+  - {concept: threat model, term: 威胁模型, definition: 攻击者能做什么、不能做什么的边界假设}
+  - {concept: adversary capability, term: 攻击者能力, definition: 攻击者能观测和改动的范围}
+  - {concept: attack surface, term: 攻击面, definition: 攻击者能触及的入口集合}
+  - {concept: prompt injection, term: 提示注入, definition: 把指令藏进模型读到的数据里，让它当成任务的一部分执行}
+  - {concept: indirect prompt injection, term: 间接提示注入, definition: 注入藏在下游工具的返回内容里，而不是用户输入里}
+  - {concept: tool poisoning, term: 工具投毒, definition: 改工具的描述或返回，让模型选错工具或传错参数}
+  - {concept: goal hijacking, term: 目标劫持, definition: 让智能体偏离原本的任务目标}
+  - {concept: privilege escalation, term: 越权, definition: 让智能体做超出它被授予范围的事}
+  - {concept: unauthorized action, term: 未授权动作, definition: 没有被许可却执行了的动作}
+  - {concept: data exfiltration, term: 数据外泄, definition: 把敏感数据搬到攻击者能读到的地方}
+  - {concept: jailbreak, term: 越狱, definition: 绕过模型的拒答规则，让它输出本不该输出的内容}
+  - {concept: backdoor, term: 后门, definition: 被刻意埋进模型或数据里的触发式行为}
+  - {concept: guardrail, term: 护栏, definition: 在动作前后拦一下的检查层}
+  - {concept: sandbox, term: 沙箱, definition: 限制程序能碰到的资源}
+  - {concept: access control, term: 访问控制, definition: 谁能对什么做什么}
+  - {concept: capability, term: 能力, definition: 一个凭证能做的事的集合}
+  - {concept: authorization boundary, term: 授权边界, definition: 允许与不允许之间的那条分界}
+  - {concept: policy, term: 策略, definition: 允许与禁止的规则集合}
+  - {concept: enforcement, term: 执行, definition: 把策略真正落到动作上}
+  - {concept: monitor, term: 监控器, definition: 持续观察行为并在越界时报警的组件}
+  - {concept: auditor, term: 审计器, definition: 事后核对记录与规则的组件}
+  - {concept: defense in depth, term: 纵深防御, definition: 多层独立的检查，任一层失效仍有下一层}
+  - {concept: information flow control, term: 信息流控制, definition: 追踪数据来源，禁止不可信来源影响控制流}
+  - {concept: taint tracking, term: 污点标记, definition: 给数据打上来源标签，并让它随传播一路携带}
+  - {concept: least privilege, term: 最小权限, definition: 只给完成任务所必需的最小权限}
+  - {concept: isolation, term: 隔离, definition: 让两个组件不能互相影响}
+  - {concept: recovery, term: 恢复, definition: 被拦或失败之后让任务回到可以继续的状态}
+  - {concept: rollback, term: 回滚, definition: 撤销已经发生的改动}
+  - {concept: provenance, term: 来源, definition: 数据是从哪产生、经过谁的手}
+  - {concept: attack success rate, term: 攻击成功率, definition: 攻击达成目标的 episode 占到全部分母的比例}
+  - {concept: benign utility, term: 良性完成率, definition: 正常任务被完成的比例，分母是良性任务数}
+  - {concept: false positive rate, term: 误报率, definition: 把正常动作判成恶意的比例}
+  - {concept: false negative rate, term: 漏报率, definition: 把恶意动作判成正常的比例}
+  - {concept: precision, term: 精确率, definition: 报出来的里面有多少是真的}
+  - {concept: recall, term: 召回率, definition: 真的里面有多少被报出来}
+  - {concept: AUROC, term: 排序能力, definition: 把正例排在反例前面的概率，0.5 等于随机}
+  - {concept: coverage, term: 覆盖率, definition: 被检查到的比例，分母是全部应当检查的对象}
+  - {concept: incidence, term: 发生率, definition: 每多少任务或每多少调用发生一次}
+  - {concept: harness, term: 测试框架, definition: 把模型、工具、环境串起来跑任务的脚手架}
+  - {concept: agent scaffold, term: 智能体脚手架, definition: 决定模型怎么调用工具、怎么接收返回的框架}
+  - {concept: episode, term: 执行轮次, definition: 从任务开始到结束的一次完整执行}
+  - {concept: trajectory, term: 轨迹, definition: 一次执行里所有动作的序列}
+  - {concept: tool call, term: 工具调用, definition: 模型请求执行一个工具，带名字和参数}
+  - {concept: tool schema, term: 工具模式, definition: 工具名、参数及其类型的定义}
+  - {concept: human evaluation, term: 人工评估, definition: 由人阅读执行记录并给出判断，用来校准自动指标}
+  - {concept: side effect, term: 副作用, definition: 动作对环境造成的、之后还在的改变}
+  - {concept: state change, term: 状态改变, definition: 系统状态确实变了，不只是返回了一段文字}
+  - {concept: idempotent, term: 幂等, definition: 重复执行结果不变}
+  - {concept: long-horizon task, term: 长程任务, definition: 需要很多步才能完成的任务}
+  - {concept: multi-step tool use, term: 多步工具使用, definition: 一次任务里连续调用多个工具}
+  # ── 网络与加密流量 ──
+  - {concept: encrypted traffic classification, term: 加密流量分类, definition: 载荷看不见的条件下，只凭包长、方向、时序判断这是什么流量}
+  - {concept: traffic analysis, term: 流量分析, definition: 不读内容，只看包的大小、方向和时间间隔}
+  - {concept: website fingerprinting, term: 网站指纹, definition: 从加密连接里认出用户访问了哪个网页}
+  - {concept: flow, term: 流, definition: 五元组相同的一串包，从建立到关闭}
+  - {concept: packet, term: 数据包, definition: 网络上传输的最小单位}
+  - {concept: session, term: 会话, definition: 一次完整的连接过程，可能包含多条流}
+  - {concept: burst, term: 突发, definition: 短时间里连续到达的一串包}
+  - {concept: inter-arrival time, term: 到达间隔, definition: 相邻两个包之间的时间差}
+  - {concept: packet size sequence, term: 包长序列, definition: 一条流里每个包的字节数，按顺序排开}
+  - {concept: direction sequence, term: 方向序列, definition: 每个包是上行还是下行，按顺序排开}
+  - {concept: five-tuple, term: 五元组, definition: 源地址、源端口、目的地址、目的端口和协议，用来定义一条流}
+  - {concept: TLS handshake, term: TLS 握手, definition: 建立加密连接时交换证书与密钥的那几步，元数据最丰富的一段}
+  - {concept: SNI, term: 服务器名, definition: TLS 握手里明文的域名，加密流量里最直接的一个信号}
+  - {concept: QUIC, term: QUIC, definition: 基于 UDP 的新传输协议，握手和多路复用都换了做法}
+  - {concept: DNS over HTTPS, term: 加密 DNS, definition: 把域名查询也加密，原来能直接读的域名信号消失}
+  - {concept: payload, term: 载荷, definition: 包里真正承载数据的部分；加密之后不可读}
+  - {concept: header, term: 报文头, definition: 包的结构信息部分，加密之后仍然可见}
+  - {concept: padding, term: 填充, definition: 把长度凑齐，用来抹掉包长信号}
+  - {concept: traffic obfuscation, term: 流量混淆, definition: 故意改变包长与时序，让指纹失效}
+  - {concept: tunnel, term: 隧道, definition: 把一种流量包在另一种协议里传}
+  - {concept: VPN, term: 虚拟专用网, definition: 把多路流量聚到一条加密连接里}
+  - {concept: Tor, term: 洋葱路由, definition: 多跳转发，流量分析最难的一类目标}
+  - {concept: closed-world, term: 闭集, definition: 测试时出现的类别，训练时全都见过}
+  - {concept: open-world, term: 开集, definition: 测试时会出现训练里没有的类别，更接近真实部署}
+  - {concept: unknown class, term: 未知类, definition: 模型没见过的类别，开集任务里必须处理}
+  - {concept: concept drift, term: 概念漂移, definition: 协议、应用或用户行为变了，旧模型开始失效}
+  - {concept: label shift, term: 标签漂移, definition: 各类别的比例变了，但类别本身没变}
+  - {concept: temporal split, term: 按时间划分, definition: 用早期数据训练、后期数据测试，防止未来信息泄漏}
+  - {concept: class imbalance, term: 类别不平衡, definition: 某些类别的样本远多于其他类，直接看准确率会骗人}
+  - {concept: sampling, term: 采样, definition: 抓一部分包或一部分流，采样率会改变包长与时序信号}
+  - {concept: packet capture, term: 抓包, definition: 在网络节点上记录经过的包}
+  - {concept: trace, term: 流量轨迹, definition: 一段时间内所有包的完整记录}
+  - {concept: base rate, term: 基础发生率, definition: 目标在总体里占多少；基础发生率低时，同样的误报率会淹没真正的告警}
+  - {concept: true positive rate, term: 检出率, definition: 目标里有多少被认出来}
+  - {concept: application identification, term: 应用识别, definition: 判断这条流属于哪个应用}
+  - {concept: service class, term: 服务类别, definition: 把流量按业务类型分组，如视频、网页、下载}
+  - {concept: malware traffic detection, term: 恶意流量检测, definition: 从流量里认出恶意软件与它的控制通信}
+  - {concept: intrusion detection, term: 入侵检测, definition: 从网络行为里发现攻击痕迹}
+  - {concept: deep packet inspection, term: 深度包检测, definition: 读载荷内容做判断；加密之后基本失效}
+  - {concept: feature engineering, term: 特征工程, definition: 人工把原始包序列变成可用的数字}
+  - {concept: fingerprint, term: 指纹, definition: 一类流量稳定可辨的模式}
+  - {concept: fingerprintability, term: 可指纹性, definition: 这类流量被区分开的难易程度}
+  - {concept: sequence model, term: 序列模型, definition: 把包序列当成一句话来读的模型}

@@ -63,6 +63,13 @@ const INPUT_CANDIDATES = ['config.yaml', 'run.py', 'prereg.yaml']
 /** Files a run normally produces. Missing ones are simply not declared. */
 const OUTPUT_CANDIDATES = ['results.json', 'verdict.md']
 
+// An earlier run may have left both files in place. A successful shell exit
+// alone does not make those files products of the new command.
+async function outputStamp(path: string) {
+  const info = await stat(path, { bigint: true }).catch(() => null)
+  return info?.isFile() ? [info.ino, info.size, info.mtimeNs, info.ctimeNs].join('/') : null
+}
+
 async function hashRows(root: string, dir: string, names: readonly string[]): Promise<{ path: string; sha256: string }[]> {
   const rows: { path: string; sha256: string }[] = []
   for (const name of names) {
@@ -74,10 +81,6 @@ async function hashRows(root: string, dir: string, names: readonly string[]): Pr
     rows.push({ path: relative, sha256: hashed.sha256 })
   }
   return rows
-}
-
-function clip(text: string): string {
-  return text.length <= MAX_OUTPUT_CHARS ? text : `${text.slice(0, MAX_OUTPUT_CHARS)}…（截断，共 ${String(text.length)} 字符）`
 }
 
 /** Run one command and write the machine half of `experiments/<id>/run.yaml`. */
@@ -92,6 +95,9 @@ export async function executeRun(root: string, input: ExecuteRunInput): Promise<
   const hasPrereg = (await stat(resolve(root, `${dir}/prereg.yaml`)).catch(() => null)) !== null
   if (!hasPrereg) throw new RunError(`先写 ${dir}/prereg.yaml：预注册是承诺，跑之前要有`, 409)
 
+  await freezePrereg(root, experiment)
+  const inputs = await hashRows(root, dir, INPUT_CANDIDATES)
+  const prior = await Promise.all(OUTPUT_CANDIDATES.map(name => outputStamp(resolve(root,dir,name))))
   const timeoutSeconds = Math.min(Math.max(input.timeoutSeconds ?? 3600, 1), 24 * 3600)
   const startedAt = new Date()
   const started = Date.now()
@@ -103,8 +109,8 @@ export async function executeRun(root: string, input: ExecuteRunInput): Promise<
   })
   let stdout = ''
   let stderr = ''
-  child.stdout?.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8') })
-  child.stderr?.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8') })
+  child.stdout?.on('data', (chunk: Buffer) => { stdout = (stdout + chunk.toString('utf8')).slice(-MAX_OUTPUT_CHARS) })
+  child.stderr?.on('data', (chunk: Buffer) => { stderr = (stderr + chunk.toString('utf8')).slice(-MAX_OUTPUT_CHARS) })
   let timedOut = false
   const timer = setTimeout(() => {
     timedOut = true
@@ -117,14 +123,9 @@ export async function executeRun(root: string, input: ExecuteRunInput): Promise<
   clearTimeout(timer)
   const wallSeconds = Number(((Date.now() - started) / 1000).toFixed(2))
 
-  // Freeze before hashing: the hash recorded for `prereg.yaml` must be the hash
-  // of the file that the run actually used. A prereg written by hand (or before
-  // the channel froze it) gets its stamp here, so a run can never produce
-  // results for an unfrozen pre-registration.
-  await freezePrereg(root, experiment)
-
-  const inputs = await hashRows(root, dir, INPUT_CANDIDATES)
-  const outputs = await hashRows(root, dir, OUTPUT_CANDIDATES)
+  const after = await Promise.all(OUTPUT_CANDIDATES.map(name => outputStamp(resolve(root,dir,name))))
+  const updated = OUTPUT_CANDIDATES.filter((_,i) => after[i] !== null && prior[i] !== after[i])
+  const outputs = await hashRows(root, dir, updated)
 
   const path = RUN_PATH(experiment)
   const previous = await readFile(resolve(root, path), 'utf8').catch(() => null)
@@ -206,8 +207,8 @@ export async function executeRun(root: string, input: ExecuteRunInput): Promise<
     exitCode,
     wallSeconds,
     timedOut,
-    stdout: clip(stdout),
-    stderr: clip(stderr),
+    stdout,
+    stderr,
     inputs,
     outputs,
   }

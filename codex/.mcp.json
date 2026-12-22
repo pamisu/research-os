@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "research_os": {
+      "command": "node",
+      "args": [
+        "./runtime/ros.mjs",
+        "--mcp"
+      ],
+      "tool_timeout_sec": 86400,
+      "cwd": "./"
+    }
+  }
+}

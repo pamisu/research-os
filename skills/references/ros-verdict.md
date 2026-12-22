@@ -13,7 +13,7 @@
    只改一个变量，或明确停止该主张。
 4. 写 `experiments/<id>/verdict.md`（frontmatter `experiment/verdict/attribution/attribution_evidence/next_change/next_detail`；
    `uncertain` 加 `diagnosis`）。有局部正例时写 `positive_signal`，下一步优先 `minimal_reproduction`。
-5. 负结果必须回答“这类机制在什么条件下不行”，不能只写“此版本不行”。
+5. 负结果写明受检的版本和条件。检查竞争解释，说明什么机制改动能改变结果。给出原判决之后再讨论后续改进。
 
 ## Outputs
 `experiments/<id>/verdict.md`（schema `verdict/v1`）。

@@ -25,6 +25,7 @@ import { LESSONS_PATH, LEGACY_REJECTIONS_PATH } from './records.js'
 import { canonicalYamlHash, isInside, sha256Text } from './hash.js'
 import { expandPattern } from './glob.js'
 import type { BibRead } from './bibtex.js'
+import { paperKey, samePaper } from './paper-id.js'
 import { bibRefIndex, extractCiteKeys, parseBib, resolveCiteRef } from './bibtex.js'
 import { verifyRun } from './run.js'
 import { readEvents } from './ledger.js'
@@ -187,7 +188,7 @@ async function listDirs(root: string, relative: string): Promise<string[]> {
 }
 
 interface LocalFullText {
-  /** 文件名里的 arXiv 编号：引文只能对到它自己那篇。 */
+  /** Keep DOI and bibliography keys separate from preprint IDs. */
   readonly ids: readonly string[]
   readonly path: string
 }
@@ -204,7 +205,8 @@ async function listFullTexts(root: string): Promise<LocalFullText[]> {
     return []
   }
   return names.map((name) => ({
-    ids: [...name.matchAll(/\d{4}\.\d{4,5}/g)].map((match) => match[0]),
+    ids: /^(doi|bib)-/.test(name) ? [name.slice(0, -4)]
+      : [...name.matchAll(/(?<!\d)\d{4}\.\d{4,5}(?:v\d+)?(?![\dv])/g)].map(match => match[0]),
     path: `literature/text/${name}`,
   }))
 }
@@ -225,7 +227,7 @@ function quotedSpans(text: string): string[] {
 }
 
 function arxivIdOf(cite: string): string {
-  return /arxiv:\s*([0-9]{4}\.[0-9]{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/[0-9]{7})/i.exec(cite)?.[1] ?? ''
+  return /arxiv:\s*([0-9]{4}\.[0-9]{4,5}(?:v\d+)?|[a-z-]+(?:\.[A-Z]{2})?\/[0-9]{7})(?![\dv])/i.exec(cite)?.[1] ?? ''
 }
 
 function asArray(value: unknown): unknown[] {
@@ -587,7 +589,7 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
       `术语库里有 ${String(unsourced.length)} 个词没有来源（论文名或全局词表）：${unsourced.slice(0, 6).map((entry) => entry.term).join('、')}`,
       [GLOSSARY_PATH],
       'vocabulary',
-      '每条补来源：读过的论文（arXiv 编号＋位置，首选）或全局词表；说不出来源的词，多半是现编的',
+      '请注明术语所在论文和具体位置，或引用全局词表。',
     ))
   }
 
@@ -1453,11 +1455,7 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
   if (atLeast('novelty') && literature.neighbors.some((neighbor) => neighbor.type === 'A')) {
     checked.push('novelty.depth')
     const depthOf = (ref: string): string => {
-      const target = ref.trim().replace(/^@/, '')
-      const hit = literature.searchLog.entries.find((entry) => {
-        const left = entry.ref.replace(/^@/, '')
-        return left === target || left.includes(target) || target.includes(left)
-      })
+      const hit = literature.searchLog.entries.find(entry => samePaper(entry.ref, ref))
       return hit?.depth ?? ''
     }
     for (const neighbor of literature.neighbors) {
@@ -1469,7 +1467,7 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
         `A 类近邻 ${neighbor.ref} 没有全文阅读记录（search-log 里 depth 不是 full），不能据此否决路线`,
         ['literature/novelty.md', 'literature/search-log.yaml'],
         'novelty',
-        '按全文核对它的 limitation、消融和分母，把 search-log 的 depth 改成 full；做不到就降级为 B/C。',
+        '核读全文与消融、分母和局限，再更新阅读记录。缺全文时给出链接，请研究者提供。先保留问题，待证据齐全再判断重合。',
       ))
     }
   }
@@ -1514,8 +1512,8 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
       const texts = await listFullTexts(root)
       for (const neighbor of vetoes) {
         const quotes = quotedSpans(neighbor.blockingEvidence)
-        const arxivId = arxivIdOf(neighbor.ref)
-        const local = arxivId === '' ? undefined : texts.find((item) => item.ids.includes(arxivId))
+        const key = paperKey(neighbor.ref)
+        const local = key ? texts.find(item => item.ids.includes(key)) : undefined
         if (quotes.length === 0) {
           report(makeIssue(
             'novelty.evidence.unquoted',
@@ -1534,7 +1532,7 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
             `A 类近邻 ${neighbor.ref} 的原文没放进 literature/text/：引文未核验`,
             ['literature/novelty.md'],
             'novelty',
-            `把 ${arxivId === '' ? '该文' : arxivId} 的正文存成 literature/text/<编号>.txt，审计才能逐字回查。`,
+            `核对版本后将正文存成 literature/text/${key ?? '<编号>'}.txt。缺全文时向研究者说明需要核对的表和原文链接。`,
           ))
           continue
         }
@@ -1879,33 +1877,37 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
     const searchRefs = literature.searchLog.entries.map((entry) => entry.ref)
     const bibRaw = await readText(root, 'paper/references.bib')
     const bibIndex = bibRaw === null ? null : parseBib(bibRaw)
-    const resolveCite = (cite: string): { ok: boolean; arxivId: string } => {
+    const resolved = (cite: string): boolean => {
+      const key = paperKey(cite)
+      if (key?.startsWith('doi-')) {
+        const ref = 'doi:' + decodeURIComponent(key.slice(4))
+        return fullTextIds.has(key) || searchRefs.some(r => samePaper(r, ref))
+          || (bibIndex !== null && resolveCiteRef(ref, bibIndex).ok)
+      }
       const arxivId = arxivIdOf(cite)
       if (arxivId !== '') {
-        const ok = fullTextIds.has(arxivId)
-          || searchRefs.some((ref) => ref.includes(arxivId))
-          || (bibRaw !== null && bibRaw.includes(arxivId))
-        return { ok, arxivId }
+        return fullTextIds.has(arxivId)
+          || searchRefs.some(ref => samePaper(ref, arxivId))
+          || (bibIndex !== null && resolveCiteRef('arxiv:' + arxivId, bibIndex).ok)
       }
       if (cite.trim().startsWith('@')) {
         const key = /^@([A-Za-z0-9_:.+-]+)/.exec(cite.trim())?.[1] ?? ''
-        return { ok: key !== '' && bibIndex !== null && bibIndex.entries.has(key), arxivId: '' }
+        return key !== '' && bibIndex !== null && bibIndex.entries.has(key)
       }
-      // 既没有 arXiv 编号也没有 bib key：没有可核对的对象，就是解析不到。
-      return { ok: false, arxivId: '' }
+      return false
     }
     for (const card of input.comparisons.cards) {
       const relative = `comparisons/${card.id}.yaml`
       const requirement = `comparison:${card.id}`
       for (const [label, cite] of [['常见做法', card.commonCite], ['优秀做法', card.betterCite]] as const) {
-        if (resolveCite(cite).ok) continue
+        if (resolved(cite)) continue
         report(makeIssue(
           'comparison.cite.unresolved',
           'error',
           `对照卡 ${card.id} 的${label}引用解析不到检索记录或 bib：${cite || '(空)'}`,
           [relative],
           requirement,
-          '写成 arxiv:<编号> 或 @bibkey，并确保它出现在 literature/search-log.yaml 或 paper/references.bib 里',
+          '写成 doi:<编号>、arxiv:<编号> 或 @bibkey，核对检索记录或参考文献。',
         ))
       }
       if (/更好|更全面|更创新|更有效|更先进|优于/.test(card.diff)) {
@@ -1933,9 +1935,10 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
       // unfalsifiable, which is the failure the fixed target list exists for.
       if (input.comparisons.targets.length > 0) {
         for (const cite of [card.commonCite, card.betterCite]) {
-          const id = arxivIdOf(cite)
-          if (id === '') continue
-          if (input.comparisons.targets.some((target) => target.includes(id))) continue
+          const key = paperKey(cite)
+          if (!key) continue
+          const id = cite.trim().split('§')[0].trim()
+          if (input.comparisons.targets.some(target => samePaper(target, cite) || samePaper(target, id))) continue
           report(makeIssue(
             'comparison.target.outside',
             'warning',
@@ -1970,8 +1973,8 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
             '从原文逐字抄一句完整的话（≥12 字）；自己缩写的句子不能当引文',
           ))
         }
-        const { arxivId } = resolveCite(cite)
-        const local = arxivId === '' ? undefined : fullTexts.find((item) => item.ids.includes(arxivId))
+        const key = paperKey(cite)
+        const local = key ? fullTexts.find(item => item.ids.includes(key)) : undefined
         if (local === undefined) {
           report(makeIssue(
             'comparison.quote.unverified',
@@ -1979,7 +1982,7 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
             `对照卡 ${card.id} 的${label}引文没有本地全文，引文未核验：${cite || '(未写引用)'}`,
             [relative],
             requirement,
-            `把 ${arxivId === '' ? '该文' : arxivId} 的全文放进 literature/text/<编号>.txt，再核对引文是否逐字命中`,
+            `请对照原文检查引句。核对版本后可将正文存成 literature/text/${key ?? '<编号>'}.txt。`,
           ))
           continue
         }
@@ -2004,7 +2007,7 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
         `对照对象只有 ${String(input.comparisons.targets.length)} 篇，少于 2 篇：对照没有固定的参照系`,
         ['comparisons/_targets.yaml'],
         'comparison.targets',
-        '在 comparisons/_targets.yaml 写 works: [arxiv 编号 ×2–3]，之后新增对照必须在其中，或由一条裁决放行',
+        '把选定的对照论文记入 comparisons/_targets.yaml 的 works，可用 DOI、书目键或 arXiv 编号。',
       ))
     }
   }
@@ -2531,10 +2534,10 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
         'warning',
         examples === null
           ? `项目里已经有 ${String(files.size)} 份正文，还没有 other/assets/voice-examples.md：句长校准没有示例语料`
-          : 'other/assets/voice-examples.md 不足 8 句，量不出句长分布：先补到 2–4 段完整段落',
+          : '示例语料较少，暂时无法对照句长分布',
         ['other/assets/voice-examples.md'],
         'style:baseline',
-        '把 2–4 段读过的论文正文（带 arXiv/DOI 和一句「这段的逻辑在做什么」）放进 other/assets/voice-examples.md；没有它，句长检查只用固定上限，量不出什么算贴合示例',
+        '可以继续写作。需要比较句长时再补示例。',
       ))
     }
     for (const file of [...files].sort()) {

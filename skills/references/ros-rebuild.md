@@ -1,6 +1,7 @@
 # ros-rebuild — 把既有内容按框架归位
 
 ## When
+本页说明普通接管和结构修复。若收到“本次是全文整理”，按 `../ros-rebuild/SKILL.md` 的改写流程处理，只改已有正文，不补实验、清退或修改历史。
 人敲了 `/ros-project rebuild <id>` 或 `/ros-project adopt <id> <目录>`，内核补完骨架、两本账与阶段名，把这一回合交给你。这一回合要做的只有一件事：读懂项目里已经有的东西，把它放到框架要求的位置、写成框架要求的形状。
 
 这跟正常走一段不一样。正常走是空着手做，重建是抱着一堆旧文件做：`route-card.md`、`method/`、`decisions/`、`paper/`、`other/`、`experiments/` 里都可能是成品的一部分。同一条信息可能在三份文件里出现三次，也可能只在一个人写的便条里出现一次。
@@ -9,7 +10,7 @@
 
 ## 边界
 - 只归位，不重新立题：不为了凑格式新做一轮调研，不新开检索，不重新选方法。材料不够写某一节，就写清缺什么，让它进缺口清单。
-- 只写本段与更早阶段的产物。清单里那行「本段可写」就是全部，超出它写不进去。
+- 以宿主发给当前回合的维护权限为准。后续阶段只搬已有原件，须以 `rebuilt_from` 指向现存来源。
 - 写更早阶段的产物要分清是搬运还是改判断。`plan.md` 在任何阶段都能改，版本由写入通道加一；改完把 claims 按新版重签，别借重建之名换路线。
 - 更晚阶段的产物写不了。已经提前做好的会列在 later，不挡本段门禁；留在原地等进段后再处理，不用为了过门禁清退。
 - 原件不删。除了 `research_retire` 明确清退的产物，一个字都不删；旧文件留着当证据，新文件是它的重写版。
@@ -30,7 +31,7 @@
 
 frontmatter 同一次写全：旧方案里已经有的字段（`problem`、`claim`、`baseline`、`data`、`metric`、两个阈值、`budget`、`stop_condition`、`delta`、`falsifier`）照实搬，搬之前核一遍数字还在不在原处；旧方案里没有的（`explanations`、`insight_pins`、`challenges`、`components`、`timebox`、`literal_reading`、`framing_note`）从 `method/` 与 `decisions/` 里读出来再写。
 
-版本：已经有 `plan.md` 就把 `version` 加一，同号重写等于下游看不见这次重写；没有就从 1 起，`legacy: route-card.md` 记住它从哪来。
+版本由写入工具维护。内容不变时保持原版本，内容变化后以工具回执为准。不要手改版本号或把新版本号写进旧实验。
 
 同段的其他产物一起归位：`literature/survey.md`、`literature/novelty.md`（每篇最近邻有 delta 与 falsifier）、`claims/claims.yaml`、`comparisons/*.yaml` 的缺口与方法两格。
 

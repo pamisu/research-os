@@ -3,18 +3,18 @@
 - cases: 57
 - pass: 57
 - fail: 0
-- generated: 2026-12-18
+- generated: 2026-12-22
 
 | result | case | detail |
 |---|---|---|
 | PASS | skill catalog validates (manifests, caps, bodies, evals) | 8 skills, 7 human-visible |
-| PASS | human-visible entries are capped at 10 | ros-check, ros-next, ros-review, ros-session, ros-frame, ros-prove, ros-present |
+| PASS | human-visible entries are capped at 7 | ros-check, ros-next, ros-review, ros-session, ros-frame, ros-prove, ros-present |
 | PASS | each stage owns exactly one skill | frame=ros-frame, prove=ros-prove, present=ros-present |
-| PASS | skill bodies stay within the budget and do not repeat the shared rule block | 35368 bytes across 8 bodies |
+| PASS | skill bodies stay within the budget and do not repeat the shared rule block | 34939 bytes across 8 bodies |
 | PASS | every primary skill declares outputs and forbid lists, and no decisions | outputs + forbid declared; decisions empty |
 | PASS | declared outputs are inside the write allowlist | 23 outputs inside the allowlist |
 | PASS | delegates resolve to existing reference documents, and a reference is not a startable skill | 33 delegate links, 27 reference documents on disk |
-| PASS | every eval file parses and names an existing fixture | 40 eval cases naming frame-empty, frame-ready, frame-stale, present-ready, prove-ready |
+| PASS | every eval file parses and names an existing fixture | 41 eval cases naming frame-empty, frame-ready, frame-stale, present-ready, prove-ready |
 | PASS | frames: the five fixtures exist and each declares a new stage name | frame-empty=frame, frame-ready=frame, frame-stale=frame, prove-ready=prove, present-ready=present |
 | PASS | frame-empty is a blocked starting point, not a pre-solved project | blocked; missing 6 artifacts |
 | PASS | frame-ready passes the frame gate | plan=v1, comparisons=缺口✓ 方法✓ |

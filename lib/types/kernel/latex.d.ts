@@ -7,6 +7,7 @@ export declare function engineAvailable(engine: LatexEngine): boolean;
 export declare function detectEngine(preferred?: string): LatexEngine | undefined;
 export interface CompileInput {
     readonly root: string;
+    readonly ubuntu?: boolean;
     readonly engine?: LatexEngine;
     readonly timeoutMs?: number;
     readonly project?: string;

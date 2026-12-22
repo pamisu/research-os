@@ -6,6 +6,12 @@ function codes(text, path) {
   return new Set(checkStyle(text, path === undefined ? {} : { path }).issues.map((issue) => issue.code))
 }
 
+test('table cells are not merged with the surrounding argument', () => {
+  const text = '## 对照\n\n| 条件 | 结果 |\n|---|---|\n| 不代表 | 不构成 |\n| 不意味着 | 不应视为 |\n\n这项比较检验现有的相机能否发现包装上的破损。'
+  assert.equal(codes(text).has('style.defensive_chain'), false)
+  assert.equal(sentenceLengths(text).length, 1)
+})
+
 test('flags defensive negation chains', () => {
   const text = '该结果不代表平台对用户行为作出认定，不构成对任何事实的确认，也不意味着平台认可相关观点，不应被视为法律意见，不认定任何责任。'
   assert.ok(codes(text).has('style.defensive_chain'))
@@ -40,6 +46,11 @@ test('flags adjacent duplicates', () => {
   // which word each concept uses, so the rule is gone.
   const duplicate = '模型输出需要经过人工审核后才能发布。生成结果需要经过人工审核后才能发布。答复内容需要经过人工审核后才能发布。'
   assert.ok(codes(duplicate).has('style.duplicate_sentence'))
+})
+
+test('ordinary descriptions of a physical scene and a comparison are not jargon or vague amounts', () => {
+  const example = '比较多种拍摄角度时，正面看像一道折痕，从侧面看却能看到折痕下面的缝隙。假如从不同角度拍摄同一条接缝，我们就能直接比较正面和侧面。'
+  assert.deepEqual([...codes(example)], [])
 })
 
 test('flags vague quantifiers and fake causal chains', () => {

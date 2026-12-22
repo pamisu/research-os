@@ -83,5 +83,5 @@ export declare function isProsePath(path: string): boolean;
  * it. The rules themselves stay named in the check functions; this is the version
  * a ledger row can point at.
  */
-export declare const STYLE_RULESET = "style-9";
+export declare const STYLE_RULESET = "style-10";
 export declare const VOICE_RECEIPT: string;

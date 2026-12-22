@@ -1,15 +1,17 @@
 # Research OS
 
-一个 DeepSeek Harness 插件，把研究工作固定成三段：**立题 `frame` → 实证 `prove` → 成稿 `present`**。
-项目文件是唯一真相，会话是唯一写入通道，插件里的工作台是唯一展示通道：文件只在人敲
-`/ros-*` 命令打开的那一轮里，经 `research_write_artifact` 落盘；界面只读，不写任何东西。
+**[双端说明书和迁移步骤](docs/start.md)** · [在 Codex 中开始研究](docs/codex.md)
 
-当前版本 **0.0.3**，未发布到 registry，仓库公开在 github.com/pamisu/research-os，接口与文件合同都可能改。
+Codex 和 DeepSeek Harness 可以各自完成立题、实证和成稿。切换时打开同一个项目，方案、实验、交接、裁决和账本都在原目录。旧版个人目录仍适合只读讨论。
+
+Codex 插件 **0.4.0** 在会话中列出要改的文件和要运行的实验。确认后通过与 DSH 共用的工具执行。DSH 在人输入 `/ros-*` 后启动相应回合。两端都用 `research_write_artifact` 提交文稿，研究者亲自决定阶段和裁决。
+
+下文介绍 DSH。DSH 版本为 **0.0.5**，未发布到 registry。仓库公开在 github.com/pamisu/research-os，接口与文件合同都可能改。
 
 ## 它想解决什么
 
 模型做研究时会走三条捷径：读个摘要就否掉方向，跑出数字就宣布成立，说完「已修改」就算回应了审稿。
-这个插件用三样东西挡住它们：
+框架把研究决定和证据保存在项目中，方便回查。
 
 - **合同文件**（`plan.md`、`claims/`、`experiments/`、`evidence/`……）带 schema，写之前要先过门禁；
 - **门禁是合取式**：材料齐、schema 合法、立题文档与主张已按当前方案重签、对照卡覆盖、审计没有 error，少一条就不许 `/ros-pass`；
@@ -19,15 +21,11 @@
 剩下的都是这件的推论：裁决原话进 `rulings/`，死掉的路线只留一条教训（`lessons/`），
 数字进冻结表（`evidence/frozen.yaml`），预注册在结果出现前盖哈希。
 
-## 安装
+## 安装 DSH 插件
 
-仓库根目录就是插件包本身（`package.json` 的 `name` 是 `research-os`）。profile 按**仓库的
-git 地址**装，装的是仓库里提交过的那份构建产物，所以改完代码要先 `pnpm build` 再提交：
+在命令中用要安装的提交编号替换 `<commit>`。仓库已经包含构建产物。
 
 ```sh
-pnpm install
-pnpm build                      # 产出 lib/index.js 与 lib/client.js（lib/ 已提交进仓库）
-git add -A && git commit -m "..." && git push
 dsh plugin --profile web add "git+https://github.com/pamisu/research-os.git#<commit>"
 ```
 
@@ -35,7 +33,6 @@ dsh plugin --profile web add "git+https://github.com/pamisu/research-os.git#<com
 插件会出现在已装列表里；工作区里有 `.research-os/registry.yaml` 时，左侧栏出现 Research OS 入口。
 
 profile 记的是 `git+https://…#<commit>`，仓库公开，换一台机器不需要凭据就能装回同一份。
-重装前把版本号加一（`0.0.3`…）。
 
 `pnpm pack` 出的 tarball 只作备用通道。装它的 profile 记的是本机绝对路径（`file:/…/x.tgz`），
 换机器装不了；而且那个文件不能删，profile 里再跑 `pnpm install` 时还要读它。
@@ -51,7 +48,7 @@ profile 记的是 `git+https://…#<commit>`，仓库公开，换一台机器不
 /ros-present                          # 成稿段：大纲、逐节写、评审回应
 ```
 
-每条命令只做一件事。卡住了敲 `/ros-next`，它读现状给一个下一步；想核对数字和文字敲 `/ros-check`；
+卡住了敲 `/ros-next` 讨论可选方向。想核对数字和文字敲 `/ros-check`。
 想看插件自己的状态敲 `/ros-doctor`。
 
 ## 命令
@@ -69,7 +66,7 @@ profile 记的是 `git+https://…#<commit>`，仓库公开，换一台机器不
 | `/ros-back` | 人的动作：带理由回退阶段；不改方案版本 |
 | `/ros-rule` | 把人的一句话原样记进裁决账 |
 | `/ros-project` | 项目：`new` / `adopt` / `rename` / `move` / `rebuild` / `remove` |
-| `/ros-next` | 只读推荐：读现状，给一个下一步动作 |
+| `/ros-next` | 只读讨论下一步。可以问操作命令，也可以比较不同研究方向 |
 | `/ros-use` | 切换当前项目 |
 | `/ros-enable` / `/ros-disable` | 工作区级暂停与恢复 |
 | `/ros-doctor` | 只查不改：骨架、旧阶段名与旧账迁移、门禁缺什么、哪些产物待重签、哪些证据基于旧版方案 |
@@ -77,23 +74,25 @@ profile 记的是 `git+https://…#<commit>`，仓库公开，换一台机器不
 ## 仓库结构
 
 ```text
-src/            宿主插件：路由、工具、命令、策略、内核、浏览器半
+src/            共用内核、命令与工具，Codex 和 DSH 的接入代码
+codex/          可独立安装的 Codex 插件包
 skills/         8 个技能（7 个人可见，ros-rebuild 由 /ros-project 打开）与 27 篇按需参考
 cards/          9 张写作卡：每份产物该有哪些节、每节的形状与条数
 lexicon/        全局词表，新项目会拷一份到 other/assets/lexicon.yaml
 evals/          技能 eval 的 fixture 与协议
 scripts/        构建之外的检查：facts、align、style、diagrams、验收
-test/           283 个测试用例，导入 tsc 产物
+test/           自动化测试，导入 tsc 产物
 docs/           架构、框架详解、使用手册、文风、权限模型、暂缓项
 build/          从上游 vendored 的客户端构建预设（MIT，见 NOTICE）
-lib/            构建产物（不提交）
+lib/            已提交的构建产物，供 DSH 安装和自动化测试使用
 ```
 
 ## 开发与验证
 
 ```sh
-pnpm build          # tsc 出类型，tsdown 出宿主与浏览器 bundle
-pnpm test           # 283 个测试，导入 lib/types/*
+pnpm install        # 首次开发时安装依赖
+pnpm build          # 生成两端的运行文件，同步共用资料
+pnpm test           # 导入 lib/types/*
 pnpm run eval       # 技能清单与反例
 pnpm run accept     # 单入口写通道的验收走查（不起服务器）
 pnpm run facts      # 文档引用的每个计数

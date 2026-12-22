@@ -985,12 +985,12 @@ test('raising a question and choosing a method are steps in the flow, not option
   // write plan.problem and plan.components without ever comparing alternatives.
   assert.match(skill, /^6\. 候选问题/m)
   assert.match(skill, /^8\. 方法候选/m)
-  assert.match(skill, /恰好 3 个/)
+  assert.match(skill, /有实质差异的选择/)
   assert.match(skill, /选哪个由人/)
-  assert.match(skill, /最强简单扩展/)
-  // The receipt carries the two picks, so the human can audit them later.
-  assert.match(skill, /候选问题 3 个里有几个 reframe/)
-  assert.match(skill, /方法变体几个/)
+  assert.match(skill, /已发表的强方法和同信息简单对照/)
+  assert.match(skill, /能区分解释的实验/)
+  assert.match(skill, /所选问题与方法、选择依据/)
+  assert.doesNotMatch(skill, /恰好 3 个|至少一个是.*最强简单扩展/)
   // Alternatives stay out of the contract files: the plan keeps one route.
   assert.match(skill, /不把候选问题或方法候选写进合同文件/)
   for (const reference of ['ros-question-candidates.md', 'ros-method-candidates.md']) {
