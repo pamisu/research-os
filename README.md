@@ -1,6 +1,6 @@
 # Research OS
 
-**[双端说明书和迁移步骤](docs/start.md)** · [在 Codex 中开始研究](docs/codex.md)
+**[使用手册与技能示例（PDF）](docs/Research-OS-使用手册.pdf)** · [双端说明书和迁移步骤](docs/start.md) · [在 Codex 中开始研究](docs/codex.md)
 
 Codex 和 DeepSeek Harness 可以各自完成立题、实证和成稿。切换时打开同一个项目，方案、实验、交接、裁决和账本都在原目录。旧版个人目录仍适合只读讨论。
 

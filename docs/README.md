@@ -8,6 +8,7 @@
 | 想干什么 | 看哪里 |
 |---|---|
 | 先知道这是个什么东西、怎么装 | 根目录 [README.md](../README.md) |
+| 按任务查找技能和可复制的示例 | [使用手册与技能示例（PDF）](Research-OS-使用手册.pdf) |
 | 迁移已有项目，在 Codex 和 DSH 之间切换 | [双端说明书](start.md) |
 | 在 Codex 中接手项目、改进方法和正式执行 | [codex.md](codex.md) |
 | 一张图看懂分层、三段与门禁、武装回合、词表 | [architecture.md](architecture.md) |
