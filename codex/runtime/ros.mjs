@@ -14346,6 +14346,7 @@ function rootOrAncestor(roots, absolute) {
 	}
 }
 function inspectLexical(scope, absolute) {
+	if (scope.writeRoot && normalizeRel(relative(scope.writeRoot, absolute)) === null) return deny("实验写入目标必须在当前项目内。", "ROS_CONTROLLED_SHELL", absolute);
 	const whole = rootOrAncestor(scope.roots, absolute);
 	if (whole !== void 0) return deny(`受控面只能经框架写入：${whole.id}/（整个项目目录）\n请用 /<skill> 自然语言 发起，由 research_write_artifact 落盘。`, "ROS_CONTROLLED_SURFACE", absolute);
 	const workspaceRel = normalizeRel(relative(resolve(scope.workspacePath), resolve(absolute)));
@@ -15727,6 +15728,13 @@ function registerResearchTools(host) {
 		}
 	}));
 }
+// lib/types/codex/scope.js
+function assertResearchTarget(root) {
+	for (let dir = root;; dir = dirname(dir)) {
+		if (existsSync(join(dir, ".codex-plugin", "plugin.json")) || existsSync(join(dir, "codex", ".codex-plugin", "plugin.json"))) throw Error("插件目录不能作为科研项目或工作区。请在科研目录操作。");
+		if (dir === dirname(dir)) return;
+	}
+}
 // lib/types/codex/host.js
 const writers = /* @__PURE__ */ new Set([
 	"research_write_artifact",
@@ -15795,18 +15803,14 @@ function parseBatch(input) {
 	].some((k) => k in c.args))) throw Error("请提交 command 和 calls。每项包含 tool 与 args。身份、项目和格式由框架确定。");
 	return b;
 }
-function describe(call) {
-	const a = call.args;
-	switch (call.tool) {
-		case "research_write_artifact": return "写入 " + a.path + (a.use_draft ? "（导入草稿）" : "");
-		case "research_run": return "运行实验 " + a.experiment + "  →  " + a.command;
-		case "research_retire": return "清退路线，删除 " + JSON.stringify(a.files);
-		case "research_write_figure": return "写入图表 " + a.path;
-		default: return "编译论文并更新 PDF";
-	}
-}
-async function runHost(directory, action, input, ask, emit) {
+async function runHost(directory, action, input, ask, emit, signal) {
 	const root = await realpath(directory);
+	function checkPath(path) {
+		const target = resolve(root, path);
+		if (canonicalTarget(target) !== target) throw Error("写入路径含链接，请核对 " + path);
+		assertResearchTarget(target);
+	}
+	if (action === "submit" || action === "human") checkPath("ledger/events.jsonl");
 	const id = randomUUID();
 	const tools = /* @__PURE__ */ new Map();
 	const commands = /* @__PURE__ */ new Map();
@@ -15822,7 +15826,8 @@ async function runHost(directory, action, input, ask, emit) {
 			const { workspace } = await target();
 			return {
 				workspacePath: workspace.path,
-				roots: await projectRootsOf(workspace.path)
+				roots: await projectRootsOf(workspace.path),
+				writeRoot: root
 			};
 		}
 	});
@@ -15839,7 +15844,8 @@ async function runHost(directory, action, input, ask, emit) {
 	}
 	if (readers.has(action)) return execute(action, action === "research_arxiv" ? { query: input } : {});
 	const batch = action === "submit" ? parseBatch(input) : void 0;
-	const setup = batch && /^\/ros-project (new|adopt) [a-z0-9-]+ \S+(?: [^\r\n]+)?$/.test(batch.command);
+	const setup = batch && /^\/ros-project (?:new|adopt) [a-z0-9-]+ (\S+)(?: [^\r\n]+)?$/.exec(batch.command);
+	if (setup) assertResearchTarget(canonicalTarget((await normalizeProjectRoot(root, setup[1])).absolute));
 	const t = setup ? void 0 : await target();
 	const workspace = t?.workspace ?? {
 		path: root,
@@ -15876,17 +15882,19 @@ async function runHost(directory, action, input, ask, emit) {
 	const registry = t?.read.path ?? (await readRegistry(root)).path;
 	const before = await revision(root, registry);
 	const check = async () => {
-		if (await revision(root, registry) !== before) throw Error("确认期间项目发生变化。请重读后再提交。");
+		if (await revision(root, registry) !== before) throw Error("项目发生变化。请重读后再提交。");
+		signal?.throwIfAborted();
 	};
-	const title = t ? "项目 " + t.entry.id + " · " + {
-		frame: "立题",
-		prove: "实证",
-		present: "成稿"
-	}[await readStage(root)] + "\n" + root : "工作区 " + root;
-	if (action === "human") {
+	if (action === "human" && t) {
 		if (input) throw Error("阶段与裁决只能由本人在会话里输入。");
-		const line = (await ask(title, true)).trim();
-		if (!/^\/ros-(?:pass|(?:back|rule) [^\r\n]+)$/.test(line)) throw Error("已取消或命令无效。未修改项目。");
+		checkPath("project.yaml");
+		checkPath("rulings/rulings.yaml");
+		const line = (await ask("项目 " + t.entry.id + " · " + {
+			frame: "立题",
+			prove: "实证",
+			present: "成稿"
+		}[await readStage(root)] + "\n" + root)).trim();
+		if (!/^\/ros-(?:pass|(?:back|rule) [^\r\n]+)$/.test(line)) throw Error("未收到有效决定。未修改项目。");
 		await check();
 		return command(line);
 	}
@@ -15908,6 +15916,11 @@ async function runHost(directory, action, input, ask, emit) {
 			...c.tool === "research_compile" ? {} : { skill }
 		}, "args");
 		if (issues.length) throw Error(issues.join("\n"));
+		if (typeof c.args.path === "string") {
+			const path = normalizeArtifactPath(c.args.path);
+			if (path.startsWith("rulings/")) throw Error("裁决只能由本人通过 research_decide 记录。");
+			checkPath(path);
+		}
 		if (maintenance && c.tool !== "research_write_artifact") throw Error("迁移仅允许整理文件。");
 		if (rewrite && (c.args.source !== void 0 || !/^(plan\.md|handoff\.md|claims\/claims\.yaml|literature\/(survey|novelty)\.md|paper\/main\.tex)$/.test(String(c.args.path)))) throw Error("整理仅改写现有文稿，证据与实验保留原件。");
 		if (c.args.use_draft) {
@@ -15918,25 +15931,22 @@ async function runHost(directory, action, input, ask, emit) {
 		if (c.tool === "research_run" && skill !== "ros-prove") throw Error("运行实验请用 /ros-prove。");
 		if (["research_compile", "research_write_figure"].includes(c.tool) && skill !== "ros-present") throw Error("编译与图表请用 /ros-present。");
 	}
-	if (await ask([
-		title,
-		...setup ? [line.replace("/ros-project new ", "新建项目 ").replace("/ros-project adopt ", "接管目录 ")] : [],
-		...rewrite ? ["先备份并更新旧模板，再写入下列文稿。"] : maintenance ? ["修复项目目录、旧阶段名称和历史记录。"] : [],
-		...calls.map(describe),
-		...calls.length > 1 ? ["遇到错误时停止，已完成的修改会保留。"] : []
-	].join("\n"), false) !== "OK") throw Error("已取消。未修改项目。");
 	await check();
-	for (const [path, hash] of drafts) if ((await readRewrite(root, path)).draftHash !== hash) throw Error("确认期间草稿发生变化，请重新核对。");
 	try {
 		await command(line);
 		if (!calls.length) return;
 		claim(id, 1);
 		const permit = currentPermit(id);
 		if (!permit || permit.skill !== skill || permit.project !== t?.entry.id) throw Error("本次命令没有取得项目写入许可。");
-		for (const c of calls) await execute(c.tool, {
-			...c.args,
-			...c.tool === "research_compile" ? {} : { skill }
-		});
+		for (const c of calls) {
+			const path = String(c.args.path);
+			if (c.args.use_draft && (await readRewrite(root, path)).draftHash !== drafts.get(path)) throw Error("提交期间草稿发生变化，请重新核对。");
+			signal?.throwIfAborted();
+			await execute(c.tool, {
+				...c.args,
+				...c.tool === "research_compile" ? {} : { skill }
+			});
+		}
 	} finally {
 		disarm(id);
 	}
@@ -15948,7 +15958,7 @@ const directory = {
 };
 const tools = [{
 	name: "research_submit",
-	description: "研究者明确要求正式提交或执行实验时使用。一次提交同一任务的相关文件。预览和讨论不用。先读插件 OPERATIONS.md。",
+	description: "仅在当前科研会话已明确授权后直接执行，不再询问。仅提交本项目、本次任务的操作。预览和讨论不用。先读插件 OPERATIONS.md。插件故障只报告，不修改框架或安装副本。",
 	inputSchema: {
 		type: "object",
 		additionalProperties: false,
@@ -15999,8 +16009,8 @@ const tools = [{
 		properties: { directory }
 	}
 }];
-/** A stdio MCP connection belongs to Codex. Only a response to the outstanding
-* server request can authorize the batch. No answers are saved or reused. */
+/** Codex handles authorization for submissions. Only a live reply to the
+* outstanding decision form can change a stage or record a ruling. */
 async function serve() {
 	const send = (data) => process.stdout.write(JSON.stringify({
 		jsonrpc: "2.0",
@@ -16017,13 +16027,14 @@ async function serve() {
 			message
 		}
 	});
-	let forms = false;
+	let forms;
 	let active;
-	let cancelled = false;
+	let controller = new AbortController();
 	let pending;
-	const ask = async (message, decision) => {
-		if (!forms || cancelled) throw Error("当前会话不能接收确认，尚未执行。请在支持交互的 Codex 会话中重试。");
-		const properties = decision ? {
+	const ask = async (message) => {
+		controller.signal.throwIfAborted();
+		if (!forms) throw Error("当前会话不支持研究者决定表单。未修改项目。");
+		const properties = {
 			choice: {
 				type: "string",
 				title: "你的决定",
@@ -16039,11 +16050,8 @@ async function serve() {
 				title: "理由或裁决原话",
 				description: "推进可留空。撤回裁决请先写编号，例如 r-003，再写理由。"
 			}
-		} : { confirm: {
-			type: "boolean",
-			title: "确认执行"
-		} };
-		const answer = await new Promise((finish) => {
+		};
+		const reply = await new Promise((finish) => {
 			const id = "ros-" + randomUUID();
 			pending = {
 				id,
@@ -16058,14 +16066,20 @@ async function serve() {
 					requestedSchema: {
 						type: "object",
 						properties,
-						required: [decision ? "choice" : "confirm"]
+						required: ["choice"]
 					}
 				}
 			});
 		});
-		if (cancelled || answer?.action !== "accept") return "";
+		controller.signal.throwIfAborted();
+		if (reply.error) {
+			const code = reply.error.code;
+			throw Error("研究者决定表单请求失败（MCP" + (typeof code === "number" ? " " + code : "") + "）。未修改项目。");
+		}
+		const answer = reply.result;
+		if (answer?.action === "cancel" || answer?.action === "decline") throw Error("会话返回" + answer.action + "，未收到研究者决定。未修改项目。");
+		if (answer?.action !== "accept" || typeof answer.content?.choice !== "string") throw Error("研究者决定表单没有返回有效答复。未修改项目。");
 		const content = answer.content;
-		if (!decision) return content?.confirm === true ? "OK" : "";
 		const note = typeof content?.note === "string" ? content.note.trim() : "";
 		if (content?.choice === "推进阶段") return "/ros-pass";
 		if (!note || /[\r\n]/.test(note)) throw Error("请用一行写下理由或裁决原话。未修改项目。");
@@ -16085,7 +16099,7 @@ async function serve() {
 				command: args.command,
 				calls: args.calls
 			});
-			await runHost(args.directory, decision ? "human" : "submit", input, ask, (text) => out.push(text));
+			await runHost(args.directory, decision ? "human" : "submit", input, ask, (text) => out.push(text), controller.signal);
 			reply(id, { content: [{
 				type: "text",
 				text: out.join("\n")
@@ -16118,13 +16132,13 @@ async function serve() {
 		if (!packet || typeof packet !== "object") continue;
 		const { id, method, params } = packet;
 		if (!method && pending && id === pending.id) {
-			pending.finish(packet.error ? void 0 : packet.result);
+			pending.finish(packet);
 			pending = void 0;
 			continue;
 		}
 		if (method === "notifications/cancelled" && active !== void 0 && active === params?.requestId) {
-			cancelled = true;
-			pending?.finish(void 0);
+			controller.abort(Error("会话已中止请求。请核对已完成的操作。"));
+			pending?.finish({});
 			pending = void 0;
 		}
 		if (id === void 0 || !method) continue;
@@ -16144,17 +16158,21 @@ async function serve() {
 		else if (method === "resources/templates/list") reply(id, { resourceTemplates: [] });
 		else if (method === "tools/list") reply(id, { tools });
 		else if (method === "tools/call") {
+			if (forms === void 0) {
+				error(id, -32600, "请先初始化会话。");
+				continue;
+			}
 			if (active !== void 0) {
 				error(id, -32600, "请先处理正在进行的研究操作。");
 				continue;
 			}
 			active = id;
-			cancelled = false;
+			controller = new AbortController();
 			invoke(id, params ?? {});
 		} else error(id, -32601, "未知方法");
 	}
-	cancelled = true;
-	pending?.finish(void 0);
+	controller.abort(Error("会话连接已断开。"));
+	pending?.finish({});
 }
 // lib/types/codex/ros.js
 try {

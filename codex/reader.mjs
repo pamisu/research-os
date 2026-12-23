@@ -1,6 +1,7 @@
 import { lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 // node_modules/.pnpm/js-yaml@4.3.3/node_modules/js-yaml/dist/js-yaml.mjs
 function getDefaultExportFromCjs(x) {
@@ -3426,6 +3427,13 @@ async function stageRewrite(root, file, content) {
 		sha256: digest(content)
 	};
 }
+// lib/types/codex/scope.js
+function assertResearchTarget(root) {
+	for (let dir = root;; dir = dirname(dir)) {
+		if (existsSync(join(dir, ".codex-plugin", "plugin.json")) || existsSync(join(dir, "codex", ".codex-plugin", "plugin.json"))) throw Error("插件目录不能作为科研项目或工作区。请在科研目录操作。");
+		if (dir === dirname(dir)) return;
+	}
+}
 // lib/types/codex/reader.js
 const sources = /* @__PURE__ */ new Set([
 	"project.yaml",
@@ -4058,4 +4066,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 	console.error(e instanceof Error ? e.message : "材料无法读取");
 	process.exitCode = 1;
 }
-export { readMaterial, stageRewrite };
+export { assertResearchTarget, readMaterial, stageRewrite };

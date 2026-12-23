@@ -13,6 +13,8 @@ export type Verdict = {
 export interface GateScope {
     readonly workspacePath: string;
     readonly roots: readonly ProjectRoot[];
+    /** Limit detected command outputs to the project selected by the host. */
+    readonly writeRoot?: string;
 }
 export interface InspectInput {
     readonly name: string;

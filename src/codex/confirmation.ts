@@ -3,7 +3,7 @@ import { isAbsolute } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { runHost } from './host.js'
 
-export type Ask = (message:string, decision:boolean)=>Promise<string>
+export type AskDecision = (message:string)=>Promise<string>
 type Id = string | number
 type Message = { id?:Id; method?:string; params?:Record<string,unknown>; result?:unknown; error?:unknown }
 
@@ -11,7 +11,7 @@ const directory = {type:'string',description:'当前项目绝对目录。仅新�
 const tools = [
   {
     name:'research_submit',
-    description:'研究者明确要求正式提交或执行实验时使用。一次提交同一任务的相关文件。预览和讨论不用。先读插件 OPERATIONS.md。',
+    description:'仅在当前科研会话已明确授权后直接执行，不再询问。仅提交本项目、本次任务的操作。预览和讨论不用。先读插件 OPERATIONS.md。插件故障只报告，不修改框架或安装副本。',
     inputSchema:{type:'object',additionalProperties:false,required:['directory','command','calls'],properties:{
       directory, command:{type:'string',description:'如 /ros-prove、/ros-session、/ros-project rebuild example --rewrite'},
       calls:{type:'array',items:{type:'object',additionalProperties:false,required:['tool','args'],properties:{
@@ -27,32 +27,41 @@ const tools = [
   },
 ]
 
-/** A stdio MCP connection belongs to Codex. Only a response to the outstanding
- * server request can authorize the batch. No answers are saved or reused. */
+/** Codex handles authorization for submissions. Only a live reply to the
+ * outstanding decision form can change a stage or record a ruling. */
 export async function serve() {
   const send = (data:object)=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...data})+'\n')
   const reply = (id:Id,result:unknown)=>send({id,result})
   const error = (id:Id,code:number,message:string)=>send({id,error:{code,message}})
-  let forms = false
+  let forms:boolean|undefined
   let active:Id|undefined
-  let cancelled = false
-  let pending:{id:string; finish:(value:unknown)=>void}|undefined
-  const ask:Ask = async(message,decision)=>{
-    if (!forms || cancelled) throw Error('当前会话不能接收确认，尚未执行。请在支持交互的 Codex 会话中重试。')
-    const properties = decision ? {
+  let controller=new AbortController()
+  let pending:{id:string; finish:(value:Message)=>void}|undefined
+  const ask:AskDecision = async message=>{
+    controller.signal.throwIfAborted()
+    if (!forms) throw Error('当前会话不支持研究者决定表单。未修改项目。')
+    const properties = {
       choice:{type:'string',title:'你的决定',enum:['推进阶段','回退阶段','记录裁决','撤回裁决']},
       note:{type:'string',title:'理由或裁决原话',description:'推进可留空。撤回裁决请先写编号，例如 r-003，再写理由。'},
-    } : {confirm:{type:'boolean',title:'确认执行'}}
-    const answer = await new Promise<unknown>(finish=>{
+    }
+    const reply = await new Promise<Message>(finish=>{
       const id = 'ros-'+randomUUID()
       pending = {id,finish}
       send({id,method:'elicitation/create',params:{
-        mode:'form',message,requestedSchema:{type:'object',properties,required:[decision?'choice':'confirm']},
+        mode:'form',message,requestedSchema:{type:'object',properties,required:['choice']},
       }})
-    }) as {action?:unknown;content?:Record<string,unknown>}|undefined
-    if (cancelled || answer?.action!=='accept') return ''
+    })
+    controller.signal.throwIfAborted()
+    if (reply.error) {
+      const code=(reply.error as {code?:unknown}).code
+      throw Error('研究者决定表单请求失败（MCP'+(typeof code==='number'?' '+code:'')+'）。未修改项目。')
+    }
+    const answer=reply.result as {action?:unknown;content?:Record<string,unknown>}|undefined
+    if (answer?.action==='cancel' || answer?.action==='decline')
+      throw Error('会话返回'+answer.action+'，未收到研究者决定。未修改项目。')
+    if (answer?.action!=='accept' || typeof answer.content?.choice!=='string')
+      throw Error('研究者决定表单没有返回有效答复。未修改项目。')
     const content = answer.content
-    if (!decision) return content?.confirm===true?'OK':''
     const note = typeof content?.note==='string' ? content.note.trim() : ''
     if (content?.choice==='推进阶段') return '/ros-pass'
     if (!note || /[\r\n]/.test(note)) throw Error('请用一行写下理由或裁决原话。未修改项目。')
@@ -72,7 +81,7 @@ export async function serve() {
         throw Error('请使用项目绝对目录。阶段与裁决只能由本人在会话里输入。')
       const decision=tool.name==='research_decide'
       const input=decision?'':JSON.stringify({command:args.command,calls:args.calls})
-      await runHost(args.directory,decision?'human':'submit',input,ask,text=>out.push(text))
+      await runHost(args.directory,decision?'human':'submit',input,ask,text=>out.push(text),controller.signal)
       reply(id,{content:[{type:'text',text:out.join('\n')}]})
     } catch(e) {
       out.push(e instanceof Error?e.message:String(e))
@@ -89,13 +98,13 @@ export async function serve() {
     if (!packet || typeof packet!=='object') continue
     const {id,method,params}=packet
     if (!method && pending && id===pending.id) {
-      pending.finish(packet.error?undefined:packet.result)
+      pending.finish(packet)
       pending=undefined
       continue
     }
     if (method==='notifications/cancelled' && active!==undefined && active===params?.requestId) {
-      cancelled=true
-      pending?.finish(undefined)
+      controller.abort(Error('会话已中止请求。请核对已完成的操作。'))
+      pending?.finish({})
       pending=undefined
     }
     if (id===undefined || !method) continue
@@ -108,12 +117,13 @@ export async function serve() {
     else if (method==='resources/templates/list') reply(id,{resourceTemplates:[]})
     else if (method==='tools/list') reply(id,{tools})
     else if (method==='tools/call') {
+      if (forms===undefined) {error(id,-32600,'请先初始化会话。');continue}
       if (active!==undefined) {error(id,-32600,'请先处理正在进行的研究操作。');continue}
       active=id
-      cancelled=false
+      controller=new AbortController()
       void invoke(id,params??{})
     } else error(id,-32601,'未知方法')
   }
-  cancelled=true
-  pending?.finish(undefined)
+  controller.abort(Error('会话连接已断开。'))
+  pending?.finish({})
 }

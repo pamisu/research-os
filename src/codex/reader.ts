@@ -12,6 +12,7 @@ import { paperKey } from '../kernel/paper-id.js'
 import { pair, recordedPairs } from './pair.js'
 import { inspectRebuild, migrationText } from '../kernel/rebuild.js'
 export { stageRewrite } from '../kernel/rebuild.js'
+export { assertResearchTarget } from './scope.js'
 
 const sources = new Set(['project.yaml', PLAN_PATH, HANDOFF_PATH, LEDGER_PATH,
   RULINGS_PATH, 'claims/claims.yaml', 'lessons/lessons.yaml', 'evidence/frozen.yaml',

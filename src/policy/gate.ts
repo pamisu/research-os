@@ -35,6 +35,8 @@ export type Verdict =
 export interface GateScope {
   readonly workspacePath: string
   readonly roots: readonly ProjectRoot[]
+  /** Limit detected command outputs to the project selected by the host. */
+  readonly writeRoot?: string
 }
 
 export interface InspectInput {
@@ -116,6 +118,8 @@ function rootOrAncestor(roots: readonly ProjectRoot[], absolute: string): Projec
 }
 
 function inspectLexical(scope: GateScope, absolute: string): Verdict {
+  if (scope.writeRoot && normalizeRel(relative(scope.writeRoot, absolute)) === null)
+    return deny('实验写入目标必须在当前项目内。', 'ROS_CONTROLLED_SHELL', absolute)
   const whole = rootOrAncestor(scope.roots, absolute)
   if (whole !== undefined) {
     return deny(

@@ -1,4 +1,4 @@
-export type Ask = (message: string, decision: boolean) => Promise<string>;
-/** A stdio MCP connection belongs to Codex. Only a response to the outstanding
- * server request can authorize the batch. No answers are saved or reused. */
+export type AskDecision = (message: string) => Promise<string>;
+/** Codex handles authorization for submissions. Only a live reply to the
+ * outstanding decision form can change a stage or record a ruling. */
 export declare function serve(): Promise<void>;

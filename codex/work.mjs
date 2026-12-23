@@ -1,6 +1,6 @@
 // Both hosts read one project. Direct mode can save a discussion and propose
 // revisions in other/. Both hosts promote drafts through research_write_artifact.
-import { readMaterial, stageRewrite } from './reader.mjs'
+import { assertResearchTarget, readMaterial, stageRewrite } from './reader.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -191,6 +191,10 @@ async function main([target = '.', op, ...args]) {
   if (target.startsWith('--')) return main(['.', target, ...(op ? [op, ...args] : [])])
   if (target === 'connect' && args.length >= 1 && args.length <= 2) return connect(op, ...args)
   const project = await open(target, op === '--project' ? args[0] : undefined)
+  if (op === '--draft' || op === '--save') {
+    assertResearchTarget(realpathSync('.'))
+    assertResearchTarget(project.shared ? project.root : project.dir)
+  }
   if (!op || op === '--project' && args.length === 1) return start(project)
   if (op === '--explore') return explore(project, args)
   if (op === '--pair' && /^[1-8]$/.test(args[1]) && [2, 3].includes(args.length)) {

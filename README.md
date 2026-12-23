@@ -4,7 +4,7 @@
 
 Codex 和 DeepSeek Harness 可以各自完成立题、实证和成稿。切换时打开同一个项目，方案、实验、交接、裁决和账本都在原目录。旧版个人目录仍适合只读讨论。
 
-Codex 插件 **0.4.0** 在会话中列出要改的文件和要运行的实验。确认后通过与 DSH 共用的工具执行。DSH 在人输入 `/ros-*` 后启动相应回合。两端都用 `research_write_artifact` 提交文稿，研究者亲自决定阶段和裁决。
+Codex 插件 **0.4.0** 直接执行你在会话中明确授权的操作。DSH 在你输入 `/ros-*` 后启动相应回合。两端都用 `research_write_artifact` 提交文稿，研究者亲自决定阶段和裁决。
 
 下文介绍 DSH。DSH 版本为 **0.0.5**，未发布到 registry。仓库公开在 github.com/pamisu/research-os，接口与文件合同都可能改。
 

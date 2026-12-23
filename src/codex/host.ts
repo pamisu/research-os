@@ -6,10 +6,13 @@ import { projectRootsOf, registerResearchTools } from '../index.js'
 import { registerCommands, type CommandDefinition } from '../commands/index.js'
 import { normalizeProjectRoot, readRegistry } from '../registry.js'
 import { claim, currentPermit, disarm } from '../policy/active.js'
+import { canonicalTarget } from '../policy/gate.js'
+import { normalizeArtifactPath } from '../kernel/write.js'
 import { readStage } from '../kernel/stage.js'
 import { readRewrite } from '../kernel/rebuild.js'
 import { violationsOf, type JsonSchemaNode } from '../kernel/tool-def.js'
-import type { Ask } from './confirmation.js'
+import type { AskDecision } from './confirmation.js'
+import { assertResearchTarget } from './scope.js'
 
 type Tool = Parameters<Parameters<typeof registerResearchTools>[0]['register']>[0]
 type Call = {tool: string; args: Record<string, unknown>}
@@ -61,19 +64,14 @@ function parseBatch(input:string):Batch {
   return b
 }
 
-function describe(call:Call) {
-  const a = call.args
-  switch (call.tool) {
-    case 'research_write_artifact': return '写入 '+a.path+(a.use_draft?'（导入草稿）':'')
-    case 'research_run': return '运行实验 '+a.experiment+'  →  '+a.command
-    case 'research_retire': return '清退路线，删除 '+JSON.stringify(a.files)
-    case 'research_write_figure': return '写入图表 '+a.path
-    default: return '编译论文并更新 PDF'
-  }
-}
-
-export async function runHost(directory:string, action:string, input:string, ask:Ask, emit:(text:string)=>void) {
+export async function runHost(directory:string, action:string, input:string, ask:AskDecision, emit:(text:string)=>void, signal?:AbortSignal) {
   const root = await realpath(directory)
+  function checkPath(path:string) {
+    const target=resolve(root,path)
+    if (canonicalTarget(target)!==target) throw Error('写入路径含链接，请核对 '+path)
+    assertResearchTarget(target)
+  }
+  if (action==='submit' || action==='human') checkPath('ledger/events.jsonl')
   const id = randomUUID()
   const tools = new Map<string,Tool>()
   const commands = new Map<string,CommandDefinition>()
@@ -83,7 +81,7 @@ export async function runHost(directory:string, action:string, input:string, ask
     sessionId: ()=>id, target, outside: async()=>false,
     gateScope: async()=>{
       const {workspace} = await target()
-      return {workspacePath:workspace.path, roots:await projectRootsOf(workspace.path)}
+      return {workspacePath:workspace.path, roots:await projectRootsOf(workspace.path),writeRoot:root}
     },
   })
   if (action==='tools') {
@@ -100,7 +98,8 @@ export async function runHost(directory:string, action:string, input:string, ask
   }
   if (readers.has(action)) return execute(action, action==='research_arxiv'?{query:input}:{})
   const batch = action==='submit' ? parseBatch(input) : undefined
-  const setup = batch && /^\/ros-project (new|adopt) [a-z0-9-]+ \S+(?: [^\r\n]+)?$/.test(batch.command)
+  const setup = batch && /^\/ros-project (?:new|adopt) [a-z0-9-]+ (\S+)(?: [^\r\n]+)?$/.exec(batch.command)
+  if (setup) assertResearchTarget(canonicalTarget((await normalizeProjectRoot(root,setup[1])).absolute))
   const t = setup ? undefined : await target()
   const workspace = t?.workspace ?? {path:root,id:root,title:basename(root)}
   registerCommands({register(cmd){ commands.set(cmd.name,cmd); return ()=>{} }},{
@@ -124,13 +123,16 @@ export async function runHost(directory:string, action:string, input:string, ask
   const registry = t?.read.path ?? (await readRegistry(root)).path
   const before = await revision(root,registry)
   const check = async()=>{
-    if (await revision(root,registry)!==before) throw Error('确认期间项目发生变化。请重读后再提交。')
+    if (await revision(root,registry)!==before) throw Error('项目发生变化。请重读后再提交。')
+    signal?.throwIfAborted()
   }
-  const title = t ? '项目 '+t.entry.id+' · '+({frame:'立题',prove:'实证',present:'成稿'})[await readStage(root)]+'\n'+root : '工作区 '+root
-  if (action==='human') {
+  if (action==='human' && t) {
     if (input) throw Error('阶段与裁决只能由本人在会话里输入。')
-    const line = (await ask(title,true)).trim()
-    if (!/^\/ros-(?:pass|(?:back|rule) [^\r\n]+)$/.test(line)) throw Error('已取消或命令无效。未修改项目。')
+    checkPath('project.yaml')
+    checkPath('rulings/rulings.yaml')
+    const title = '项目 '+t.entry.id+' · '+({frame:'立题',prove:'实证',present:'成稿'})[await readStage(root)]+'\n'+root
+    const line = (await ask(title)).trim()
+    if (!/^\/ros-(?:pass|(?:back|rule) [^\r\n]+)$/.test(line)) throw Error('未收到有效决定。未修改项目。')
     await check()
     return command(line)
   }
@@ -147,6 +149,11 @@ export async function runHost(directory:string, action:string, input:string, ask
     const params = tools.get(c.tool)!.parameters as unknown as JsonSchemaNode
     const issues = violationsOf({...params,additionalProperties:false},{...c.args,...(c.tool==='research_compile'?{}:{skill})},'args')
     if (issues.length) throw Error(issues.join('\n'))
+    if (typeof c.args.path==='string') {
+      const path=normalizeArtifactPath(c.args.path)
+      if (path.startsWith('rulings/')) throw Error('裁决只能由本人通过 research_decide 记录。')
+      checkPath(path)
+    }
     if (maintenance && c.tool!=='research_write_artifact') throw Error('迁移仅允许整理文件。')
     if (rewrite && (c.args.source !== undefined || !/^(plan\.md|handoff\.md|claims\/claims\.yaml|literature\/(survey|novelty)\.md|paper\/main\.tex)$/.test(String(c.args.path))))
       throw Error('整理仅改写现有文稿，证据与实验保留原件。')
@@ -159,13 +166,7 @@ export async function runHost(directory:string, action:string, input:string, ask
     if (['research_compile','research_write_figure'].includes(c.tool) && skill!=='ros-present')
       throw Error('编译与图表请用 /ros-present。')
   }
-  const details = [title,...(setup?[line.replace('/ros-project new ','新建项目 ').replace('/ros-project adopt ','接管目录 ')]:[]),
-    ...(rewrite?['先备份并更新旧模板，再写入下列文稿。']:maintenance?['修复项目目录、旧阶段名称和历史记录。']:[]),
-    ...calls.map(describe),...(calls.length>1?['遇到错误时停止，已完成的修改会保留。']:[])].join('\n')
-  if (await ask(details,false)!=='OK') throw Error('已取消。未修改项目。')
   await check()
-  for (const [path,hash] of drafts)
-    if ((await readRewrite(root,path)).draftHash!==hash) throw Error('确认期间草稿发生变化，请重新核对。')
   try {
     await command(line)
     if (!calls.length) return
@@ -173,6 +174,11 @@ export async function runHost(directory:string, action:string, input:string, ask
     const permit = currentPermit(id)
     if (!permit || permit.skill!==skill || permit.project!==t?.entry.id) throw Error('本次命令没有取得项目写入许可。')
     for (const c of calls) {
+      // A backup or earlier writes in the batch may have taken time.
+      const path = String(c.args.path)
+      if (c.args.use_draft && (await readRewrite(root,path)).draftHash!==drafts.get(path))
+        throw Error('提交期间草稿发生变化，请重新核对。')
+      signal?.throwIfAborted()
       await execute(c.tool,{...c.args,...(c.tool==='research_compile'?{}:{skill})})
     }
   } finally { disarm(id) }

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { spawn, spawnSync } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { tmpdir } from 'node:os'
@@ -10,14 +10,13 @@ import { runHost } from '../lib/types/codex/host.js'
 import { writeRegistry } from '../lib/types/registry.js'
 import { stageRewrite } from '../lib/types/kernel/rebuild.js'
 
-const approve = async (_,manual)=>{assert.equal(manual,false);return 'OK'}
 const noPrompt = async ()=>assert.fail('unexpected prompt')
 const call = (root,action,input='',ask=noPrompt) => {
   const out = []
   return runHost(root,action,input,ask,x=>out.push(x)).then(()=>out.join('\n'))
 }
-const human = (root,line)=>call(root,'human','',async (_,manual)=>{assert.ok(manual);return line})
-const submit = (root,command,calls=[],ask=approve)=>call(root,'submit',JSON.stringify({command,calls}),ask)
+const human = (root,line)=>call(root,'human','',async ()=>line)
+const submit = (root,command,calls=[])=>call(root,'submit',JSON.stringify({command,calls}))
 const write = (path,content)=>({tool:'research_write_artifact',args:{path,content}})
 const read = (root,path)=>readFileSync(join(root,path),'utf8')
 async function fixture(t,name='prove-ready') {
@@ -42,9 +41,11 @@ test('portable Codex CLI routes previews by exact directory and never accepts au
   assert.equal(cli('submit','{"command":"/ros-pass","calls":[]}').status,1)
   assert.equal(cli('human').status,1)
   await assert.rejects(call(root,'human','/ros-pass'),/本人/)
-  await assert.rejects(submit(root,'/ros-project rebuild other --rewrite',[],noPrompt))
-  await assert.rejects(submit(root,'/ros-prove',[{...write('plan.md','x'),args:{project:'other'}}],noPrompt))
-  await assert.rejects(submit(root,'/ros-session',[write('handoff.md','x')],async()=>''),/取消/)
+  await assert.rejects(submit(root,'/ros-project rebuild other --rewrite'))
+  await assert.rejects(submit(root,'/ros-prove',[{...write('plan.md','x'),args:{project:'other'}}]))
+  await assert.rejects(submit(root,'/ros-pass',[write('plan.md','x')]))
+  await assert.rejects(submit(root,'/ros-rule 代填',[write('plan.md','x')]))
+  await assert.rejects(submit(root,'/ros-prove',[write('rulings/rulings.yaml','rulings: []')]),/research_decide/)
   await assert.rejects(call(ws,'doctor'),/确切根目录/)
   assert.equal(existsSync(join(root,'ledger/events.jsonl')),before)
 })
@@ -94,41 +95,66 @@ test('Codex executes an actual local command and stops a batch on failure',async
   assert.equal(record().exit_code,3)
   assert.equal(read(root,'plan.md'),before)
   await assert.rejects(submit(root,'/ros-prove',[run('rm claims/claims.yaml')]))
+  await assert.rejects(submit(root,'/ros-prove',[run('echo no > ../outside.txt')]),/当前项目内/)
+  assert.ok(!existsSync(join(root,'../outside.txt')))
   assert.ok(existsSync(join(root,'claims/claims.yaml')))
 })
 
-test('Codex writes a figure and rejects late edits to reviewed drafts',async t=>{
+test('Codex writes a figure and refuses drafts when the original changed',async t=>{
   const {root}=await fixture(t,'present-ready')
   await submit(root,'/ros-present',[{tool:'research_write_figure',args:{path:'paper/figures/demo.csv',content:'x,y\n1,2\n'}}])
   assert.equal(read(root,'paper/figures/demo.csv'),'x,y\n1,2\n')
   await stageRewrite(root,'plan.md',read(root,'plan.md')+'\n草稿')
+  writeFileSync(join(root,'plan.md'),read(root,'plan.md')+'\n并行修改')
   await assert.rejects(submit(root,'/ros-project rebuild present-ready --rewrite',[
     {tool:'research_write_artifact',args:{path:'plan.md',use_draft:true}},
-  ],async()=>{
-    const path=join(root,'other/rebuild-drafts/plan.md.json')
-    writeFileSync(path,readFileSync(path,'utf8').replace('草稿','另一份草稿'))
-    return 'OK'
-  }),/草稿发生变化/)
-  assert.doesNotMatch(read(root,'plan.md'),/另一份草稿/)
+  ]),/原文已经变化/)
+  assert.match(read(root,'plan.md'),/并行修改/)
+  assert.ok(existsSync(join(root,'other/rebuild-drafts/plan.md.json')))
 })
 
-test('Codex conversation confirms one batch, keeps rulings verbatim and rejects stale replies', {timeout:30000}, async t=>{
-  const {root}=await fixture(t,'frame-ready')
-  const config=JSON.parse(read('codex','.mcp.json')).mcpServers.research_os
-  const server=spawn(process.execPath,config.args,{cwd:resolve('codex',config.cwd),stdio:['pipe','pipe','inherit']})
+test('Codex checks each reviewed draft again after backup and stops before a changed draft',async t=>{
+  const {root,ws}=await fixture(t)
+  const key=process.platform==='win32'?'USERPROFILE':'HOME'
+  const old=process.env[key]
+  process.env[key]=ws
+  t.after(()=>{if (old===undefined) delete process.env[key]; else process.env[key]=old})
+  const before=read(root,'plan.md')
+  const {draft}=await stageRewrite(root,'plan.md',before+'\n原草稿')
+  const input=JSON.stringify({command:'/ros-project rebuild prove-ready --rewrite',
+    calls:[{tool:'research_write_artifact',args:{path:'plan.md',use_draft:true}}]})
+  await assert.rejects(runHost(root,'submit',input,noPrompt,receipt=>{
+    if (receipt.includes('备份和排除清单')) writeFileSync(join(root,draft),read(root,draft).replace('原草稿','新的草稿'))
+  }),/草稿发生变化/)
+  assert.equal(read(root,'plan.md'),before)
+  assert.match(read(root,draft),/新的草稿/)
+})
+
+async function connect(t,home,capabilities) {
+  const plugin=process.env.ROS_TEST_PLUGIN_DIR || resolve('codex')
+  const config=JSON.parse(read(plugin,'.mcp.json')).mcpServers.research_os
+  const server=spawn(process.execPath,config.args,{cwd:resolve(plugin,config.cwd),stdio:['pipe','pipe','inherit'],
+    env:{...process.env,HOME:home,USERPROFILE:home}})
   t.after(()=>server.kill())
   const lines=createInterface({input:server.stdout})[Symbol.asyncIterator]()
   const send = msg=>server.stdin.write(JSON.stringify({jsonrpc:'2.0',...msg})+'\n')
   const receive = async()=>JSON.parse((await lines.next()).value)
   const request = (id,method,params)=>send({id,method,params})
+  request(1,'initialize',{protocolVersion:'2025-11-25',capabilities})
+  assert.ok((await receive()).result.capabilities.tools)
+  send({method:'notifications/initialized'})
+  return {request,receive,send,plugin}
+}
+
+test('Codex asks only for human decisions and ignores stale or invalid replies', {timeout:30000}, async t=>{
+  const {root,ws}=await fixture(t,'frame-ready')
+  const {request,send,receive}=await connect(t,ws,{elicitation:{form:{}}})
   const decide = (id,args={})=>request(id,'tools/call',{name:'research_decide',arguments:{directory:root,...args}})
   const submit = id=>request(id,'tools/call',{name:'research_submit',arguments:{
-    directory:root,command:'/ros-frame',calls:[write('plan.md',read(root,'plan.md')+'\n会话确认后写入。')],
+    directory:root,command:'/ros-frame',calls:[write('plan.md',read(root,'plan.md')+'\n按会话授权写入。')],
   }})
   const accept = (id,content)=>send({id,result:{action:'accept',content}})
   const initial = read(root,'plan.md')
-  request(1,'initialize',{protocolVersion:'2025-11-25',capabilities:{elicitation:{form:{}}}})
-  assert.ok((await receive()).result.capabilities.tools)
   decide(2,{choice:'推进阶段'})
   assert.equal((await receive()).result.isError,true)
   decide(3)
@@ -145,21 +171,104 @@ test('Codex conversation confirms one batch, keeps rulings verbatim and rejects 
   assert.match((await receive()).result.content[0].text,/裁决/)
   assert.match(read(root,'rulings/rulings.yaml'),/请先保留旧实验。/)
   assert.equal(load(read(root,'project.yaml')).stage,'frame')
-  submit(5)
-  const first=await receive()
-  assert.match(first.params.message,/写入 plan.md/)
-  assert.doesNotMatch(first.params.message,/会话确认后写入/)
-  send({method:'notifications/cancelled',params:{requestId:5}})
-  assert.equal((await receive()).result.isError,true)
+  for (const [id,packet,why] of [
+    [5,{error:{code:-32603,message:'private details'}},/MCP -32603/],
+    [6,{result:{action:'decline'}},/decline/],
+    [7,{result:{action:'accept',content:{confirm:true}}},/有效答复/],
+  ]) {
+    decide(id)
+    send({id:(await receive()).id,...packet})
+    const result=(await receive()).result
+    assert.ok(result.isError)
+    assert.match(result.content[0].text,why)
+    assert.doesNotMatch(result.content[0].text,/private details|已取消/)
+  }
+  submit(8)
+  send({method:'notifications/cancelled',params:{requestId:8}})
+  assert.match((await receive()).result.content[0].text,/中止请求/)
   assert.equal(read(root,'plan.md'),initial)
-  submit(6)
-  const second=await receive()
-  accept(first.id,{confirm:true})
-  accept(second.id,{confirm:false})
-  assert.equal((await receive()).result.isError,true)
-  assert.equal(read(root,'plan.md'),initial)
-  submit(7)
-  accept((await receive()).id,{confirm:true})
+  submit(9)
   assert.match((await receive()).result.content[0].text,/wrote plan.md/)
-  assert.match(read(root,'plan.md'),/会话确认后写入/)
+  assert.match(read(root,'plan.md'),/按会话授权写入/)
+  assert.equal(load(read(root,'project.yaml')).stage,'frame')
+})
+
+test('Codex migrates reviewed drafts through the packaged MCP server without forms', {timeout:60000}, async t=>{
+  const {root,ws}=await fixture(t)
+  const {request,receive,plugin}=await connect(t,ws,{})
+  const docs=['plan.md','claims/claims.yaml','literature/survey.md','literature/novelty.md','handoff.md']
+  const saved=Object.fromEntries([...docs,'experiments/e1/verdict.md','evidence/frozen.yaml','project.yaml'].map(p=>[p,read(root,p)]))
+  const work=(args,input)=>{
+    const result=spawnSync(process.execPath,[join(plugin,'work.mjs'),root,...args],{cwd:ws,input,encoding:'utf8'})
+    assert.equal(result.status,0,result.stderr)
+    return JSON.parse(result.stdout)
+  }
+  const version=work([]).保存讨论所需版本
+  for (const file of docs) {
+    const updated=saved[file].replace(/(based_on_plan|plan_version): 1/, '$1: 2')
+    work(['--draft',file,version],updated+'\n'+(file.endsWith('yaml')?'# ':'')+'已核对原始证据。\n')
+  }
+  request(2,'tools/call',{name:'research_decide',arguments:{directory:root}})
+  assert.match((await receive()).result.content[0].text,/不支持研究者决定/)
+  const batch={directory:root,command:'/ros-project rebuild prove-ready --rewrite',
+    calls:docs.map(path=>({tool:'research_write_artifact',args:{path,use_draft:true}}))}
+  const run=async (id,args)=>{
+    request(id,'tools/call',{name:'research_submit',arguments:args})
+    const reply=await receive()
+    assert.equal(reply.id,id,JSON.stringify(reply))
+    return reply.result
+  }
+  const refused=await run(3,{...batch,calls:[...batch.calls,write('evidence/frozen.yaml','x')]})
+  assert.ok(refused.isError)
+  assert.equal(read(root,'plan.md'),saved['plan.md'])
+  assert.ok(!existsSync(join(ws,'.research-os/backups')))
+  const result=await run(4,batch)
+  const receipt=result.content[0].text
+  assert.ok(!result.isError,receipt)
+  const backup=receipt.match(/备份和排除清单在 ([^\r\n]+)/)?.[1]
+  assert.ok(backup,receipt)
+  const ledger=read(root,'ledger/events.jsonl')
+  for (const path of docs) {
+    assert.equal(read(join(backup,'project'),path),saved[path])
+    assert.match(read(root,path),/已核对原始证据/)
+    const draft='other/rebuild-drafts/'+path+'.json'
+    assert.ok(ledger.includes(draft))
+    assert.ok(!existsSync(join(root,draft)))
+  }
+  assert.match(read(root,'plan.md'),/version: 2/)
+  for (const file of ['experiments/e1/verdict.md','evidence/frozen.yaml','project.yaml'])
+    assert.equal(read(root,file),saved[file])
+  assert.ok((await run(5,batch)).isError)
+  assert.equal(read(root,'ledger/events.jsonl'),ledger)
+  const support=['comparisons/cmp-0001.yaml','comparisons/cmp-0002.yaml','comparisons/cmp-0003.yaml',
+    'comparisons/_targets.yaml','other/index.yaml','other/assets/voice-examples.md','other/assets/coined.md','other/assets/rejected-terms.md']
+  const extra=await run(6,{directory:root,command:'/ros-prove',calls:support.map(path=>
+    write(path,path.endsWith('.md')?'写作示例。':read(root,path).replace('project: frame-ready','project: prove-ready')
+      .replace('based_on_plan: 1','based_on_plan: 2')+'\n# 已核对配套文稿。\n'))})
+  assert.ok(!extra.isError,extra.content[0].text)
+  for (const file of support) assert.match(read(root,file),/写作示例|已核对配套文稿/)
+  for (const file of ['experiments/e1/verdict.md','evidence/frozen.yaml','project.yaml'])
+    assert.equal(read(root,file),saved[file])
+})
+
+test('Codex refuses plugin checkouts and installed packages as project targets',async t=>{
+  const {root,ws}=await fixture(t)
+  for (const dir of ['checkout/codex','installed']) {
+    mkdirSync(join(ws,dir,'.codex-plugin'),{recursive:true})
+    writeFileSync(join(ws,dir,'.codex-plugin/plugin.json'),'{"name":"research-os"}')
+    const target=dir.split('/')[0]
+    await assert.rejects(submit(ws,'/ros-project adopt other '+target),/插件目录/)
+    await assert.rejects(submit(join(ws,target),'/ros-project new other nested'),/插件目录/)
+    assert.ok(!existsSync(join(ws,target,'project.yaml')))
+    const work=spawnSync(process.execPath,[resolve('codex/work.mjs'),root,'--draft','plan.md','unused'],
+      {cwd:join(ws,target),input:'x',encoding:'utf8'})
+    assert.match(work.stderr,/插件目录/)
+  }
+  symlinkSync(join(ws,'installed'),join(root,'reviews','alias'),'junction')
+  await assert.rejects(submit(root,'/ros-review',[write('reviews/alias/review.md','x')]),/路径含链接/)
+  assert.ok(!existsSync(join(ws,'installed/review.md')))
+  mkdirSync(join(ws,'codex/.codex-plugin'),{recursive:true})
+  writeFileSync(join(ws,'codex/.codex-plugin/plugin.json'),'{"name":"research-os"}')
+  await assert.rejects(submit(root,'/ros-prove',[write('plan.md','x')]),/插件目录/)
+  await assert.rejects(human(root,'/ros-pass'),/插件目录/)
 })
