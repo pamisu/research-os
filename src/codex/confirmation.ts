@@ -1,7 +1,8 @@
 import { createInterface } from 'node:readline'
-import { isAbsolute } from 'node:path'
+import { isAbsolute, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { runHost } from './host.js'
+import { proposalSchema } from './proposal.js'
 
 export type AskDecision = (message:string, field?:{choices?:string[]})=>Promise<string | null>
 type Id = string | number
@@ -22,14 +23,21 @@ const tools = [
   },
   {
     name:'research_decide',
-    description:'研究者明确要求检查表单、推进、回退、新增、修改、撤回要求或管理当前项目时使用。只能由本人在会话表单中选择。未收到决定时停止，不自动重试。',
-    inputSchema:{type:'object',additionalProperties:false,required:['directory'],properties:{directory}},
+    description:'研究者显式发起后，用 proposal 提交候选内容。默认将返回的预览原样作为完整回复，等本人下一条消息确认。本人要求点击确认时使用 form。未传 proposal 时打开手填表单。禁止代确认或自动重试。',
+    inputSchema:{type:'object',additionalProperties:false,required:['directory'],properties:{
+      directory, proposal:proposalSchema, confirmation:{type:'string',enum:['chat','form']},
+    }},
   },
 ]
 
-/** Codex handles authorization for submissions. Only a live reply to the
- * outstanding decision form can change a stage or record a ruling. */
+interface Draft {
+  directory:string; data:unknown; display:string; revision:string; workspace:string
+  confirm:string; expires:number; shownTurn?:string
+}
+
+/** Drafts exist only in this MCP process, scoped to one Harness thread. */
 export async function serve() {
+  const drafts=new Map<string,Draft>()
   const send = (data:object)=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...data})+'\n')
   const reply = (id:Id,result:unknown)=>send({id,result})
   const error = (id:Id,code:number,message:string)=>send({id,error:{code,message}})
@@ -45,7 +53,7 @@ export async function serve() {
       choice:{type:'string',title:field.choices?'请选择':'请填写',...(field.choices?{enum:field.choices}:{})},
     } : {
       choice:{type:'string',title:'你的决定',enum:actions},
-      note:{type:'string',title:'新增要求的完整原文，或回退阶段的理由',description:'其他操作请留空。修改与撤回时会显示要求原文。'},
+      note:{type:'string',title:'新增要求（每行一条）或回退理由',description:'其他操作请留空。修改与撤回时会显示要求原文。'},
     }
     const sent = Date.now()
     const reply = await new Promise<Message>(finish=>{
@@ -71,14 +79,15 @@ export async function serve() {
     if (answer?.action!=='accept' || typeof answer.content?.choice!=='string')
       throw Error('研究者决定表单没有返回有效答复。未修改项目。')
     const {choice,note} = answer.content
+    if (note!==undefined && typeof note!=='string') throw Error('原文栏格式无效，未修改项目。')
     if (Object.keys(answer.content).some(key=>!Object.hasOwn(properties,key))) throw Error('表单包含未请求的字段，未修改项目。')
     if (field) {
       if (field.choices && !field.choices.includes(choice as string)) throw Error('请在当前选项中选择。未修改项目。')
       return String(choice)
     }
     const text=typeof note==='string'?note.trim():''
-    if (/[\r\n]/.test(text) || (text && choice!=='回退阶段' && choice!=='新增要求'))
-      throw Error('请核对决定与原文。未修改项目。')
+    if (choice!=='新增要求' && /[\r\n]/.test(text)) throw Error('回退理由请写在一行。未修改项目。')
+    if (text && choice!=='回退阶段' && choice!=='新增要求') throw Error('当前操作请留空原文栏。未修改项目。')
     if (choice==='仅检查会话表单') return null
     if (choice==='推进阶段') return '/ros-pass'
     if (choice==='回退阶段' && text) return '/ros-back '+text
@@ -90,17 +99,81 @@ export async function serve() {
     if (choice==='删除项目') return '/ros-remove'
     throw Error('请核对操作，回退时需填写理由。未修改项目。')
   }
+  function display(preview:string, confirm:string) {
+    return '~~~text\n'+preview+'\n~~~\n\n如全部同意，请单独回复「'+confirm+'」。其他回复将作废本次提议。'
+  }
+  async function hook(id:Id, args:Record<string,unknown>, thread:string) {
+    const draft=drafts.get(thread)
+    const sendHook=(message?:string)=>reply(id,{content:[{type:'text',text:JSON.stringify(message ? {
+      hookSpecificOutput:{hookEventName:'UserPromptSubmit',additionalContext:message},
+    }:{})}]})
+    if (!draft) return sendHook()
+    drafts.delete(thread)
+    if (Date.now()>draft.expires || typeof args.cwd!=='string' || !isAbsolute(args.cwd) ||
+        ![draft.directory,draft.workspace].includes(resolve(args.cwd)) || typeof args.turn!=='string' || !args.turn) return sendHook()
+    if (args.event==='Stop') {
+      if (typeof args.message==='string' && args.message.trim().replaceAll('\r\n','\n')===draft.display)
+        drafts.set(thread,{...draft,shownTurn:args.turn})
+      return sendHook()
+    }
+    if (!draft.shownTurn || args.turn===draft.shownTurn || args.event!=='UserPromptSubmit' ||
+        typeof args.message!=='string' || args.message.trim()!==draft.confirm) return sendHook()
+    const updates:string[]=[]
+    try {
+      await runHost(draft.directory,'human','',ask,x=>updates.push(x),controller.signal,{
+        data:draft.data,
+        async accept(preview,revision,workspace,confirm) {
+          if (draft.revision!==revision || draft.workspace!==workspace || draft.display!==display(preview,confirm))
+            throw Error('项目已变化，原提议失效。请重新核对。')
+          return true
+        },
+      })
+      return sendHook('Research OS 已执行本次确认。请报告回执，不要再次提交。\n'+updates.join('\n'))
+    } catch(e) {
+      return sendHook('Research OS 未完成确认，请报告并核对，不要重试。'+(e instanceof Error?e.message:String(e)))
+    }
+  }
   async function invoke(id:Id, params:Record<string,unknown>) {
     const out:string[] = []
     try {
       const tool=tools.find(t=>t.name===params.name)
       const args=params.arguments as Record<string,unknown>|undefined
+      const meta=params._meta as Record<string,unknown>|undefined
+      const thread=typeof meta?.threadId==='string'?meta.threadId:''
+      // Hook-only arguments are absent from the public tool schema. Model
+      // calls carry callId / turn metadata and cannot deliver hook responses.
+      if (tool?.name==='research_decide' && args && thread && args.session===thread &&
+          Object.keys(meta!).every(k=>k==='threadId'||k==='progressToken') &&
+          (args.event==='UserPromptSubmit'||args.event==='Stop') &&
+          Object.keys(args).sort().join(',')==='cwd,event,message,session,turn') {
+        await hook(id,args,thread)
+        return
+      }
       if (!tool || !args || typeof args.directory!=='string' || !isAbsolute(args.directory) ||
           Object.keys(args).some(key=>!Object.hasOwn(tool.inputSchema.properties,key)))
         throw Error('请使用项目绝对目录。阶段与裁决只能由本人在会话里输入。')
       const decision=tool.name==='research_decide'
+      if (thread) drafts.delete(thread)
+      for (const [key,draft] of drafts) if (draft.expires<Date.now()) drafts.delete(key)
+      if (args.confirmation!==undefined && (!args.proposal || !['chat','form'].includes(String(args.confirmation))))
+        throw Error('请先提供候选内容和有效确认方式。')
       const input=decision?'':JSON.stringify({command:args.command,calls:args.calls})
-      await runHost(args.directory,decision?'human':'submit',input,ask,text=>out.push(text),controller.signal)
+      const directory=args.directory
+      await runHost(directory,decision?'human':'submit',input,ask,text=>out.push(text),controller.signal,
+        decision && args.proposal!==undefined ? {
+          data:args.proposal,
+          async accept(preview,revision,workspace,confirm) {
+            if (args.confirmation==='form') {
+              if (await ask(preview,{choices:['取消',confirm]})!==confirm) throw Error('本次提议已取消，未写入。')
+              return true
+            }
+            if (!thread) throw Error('缺少 Harness 会话标识，未发起文字确认。')
+            const text=display(preview,confirm)
+            drafts.set(thread,{directory:resolve(directory),data:args.proposal,display:text,revision,workspace,confirm,expires:Date.now()+600000})
+            out.push(text)
+            return false
+          },
+        } : undefined)
       reply(id,{content:[{type:'text',text:out.join('\n')}]})
     } catch(e) {
       out.push(e instanceof Error?e.message:String(e))
@@ -130,7 +203,7 @@ export async function serve() {
     if (method==='initialize') {
       const cap=(params?.capabilities as {elicitation?:{form?:object}})?.elicitation
       forms=cap?.form ? 'form' : cap && Object.keys(cap).length===0 ? 'legacy' : false
-      reply(id,{protocolVersion:params?.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'research_os',version:'0.5.0'}})
+      reply(id,{protocolVersion:params?.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'research_os',version:'0.5.1'}})
     } else if (method==='ping') reply(id,{})
     else if (method==='resources/list') reply(id,{resources:[]})
     else if (method==='resources/templates/list') reply(id,{resourceTemplates:[]})

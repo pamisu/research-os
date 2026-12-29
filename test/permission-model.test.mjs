@@ -23,7 +23,7 @@ test('research decisions use only the current Harness session', () => {
   // An extra transport in the authority adapter must fail the release checks.
   const source = readFileSync('src/codex/confirmation.ts','utf8')
   assert.deepEqual([...source.matchAll(/from ['"]([^'"]+)['"]/g)].map(m=>m[1]).sort(),
-    ['./host.js','node:crypto','node:path','node:readline'])
+    ['./host.js','./proposal.js','node:crypto','node:path','node:readline'])
   assert.doesNotMatch(source,/\b(?:require|import|fetch|eval|Function|WebSocket)\s*\(|process\.(?:env|getBuiltinModule|binding)/)
   const config = JSON.parse(readFileSync('codex/.mcp.json','utf8'))
   assert.deepEqual(Object.keys(config.mcpServers),['research_os'])

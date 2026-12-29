@@ -355,7 +355,7 @@ async function preExecute(host, name, args) {
   return { decision, nextCalled }
 }
 
-test('apply() registers 12 tools, the session commands and skills, the read routes and the prompt hint', async () => {
+test('apply() registers tools, the session commands and skills, the read routes and the prompt hint', async () => {
   const { ws } = await workspace()
   try {
     const host = mockHost(ws)
@@ -366,7 +366,7 @@ test('apply() registers 12 tools, the session commands and skills, the read rout
     // are the absorption helpers and the read-only state view.
     assert.deepEqual([...host.tools.keys()].sort(), [
       'research_arxiv', 'research_back', 'research_compile', 'research_context',
-      'research_gate', 'research_pass', 'research_retire', 'research_run',
+      'research_gate', 'research_pass', 'research_propose_requirements', 'research_retire', 'research_run',
       'research_skill_start', 'research_state', 'research_write_artifact',
       'research_write_figure',
     ])
@@ -2444,7 +2444,7 @@ test('flat DSH commands ask in the current session, preserve a quoted title and 
     effect:host.ctx.effect,
     userQuestions:{async ask({agent,questions:[item],signal}) {
       assert.equal(agent.id,'sess-1')
-      assert.ok(!signal.aborted)
+      assert.ok(!signal?.aborted)
       const answer=replies.shift()
       if (item.options) assert.ok(item.options.some(o=>o.label===answer),item.question+' '+answer)
       return {answers:[item.options ? {id:item.id,selected:[answer]} : {id:item.id,selected:[],custom:answer}]}
@@ -2467,6 +2467,15 @@ test('flat DSH commands ask in the current session, preserve a quoted title and 
     assert.equal(current('sess-1'),undefined)
     await run('ros-rebuild','只修复结构')
     assert.equal(current('sess-1'),undefined)
+    const propose=()=>host.tools.get('research_propose_requirements').execute({items:['保留原始数据','明确样本来源']},{})
+    assert.match((await propose()).text,/Error/)
+    await run('ros-add-rule')
+    host.listeners.get('agent/inbox/claimed')[0]({agent:{id:'sess-1'},turn:88})
+    replies.push('确认新增')
+    assert.match((await propose()).text,/已新增/)
+    assert.match((await propose()).text,/Error/)
+    assert.equal(load(await readFile(join(root,'rulings/rulings.yaml'),'utf8')).rulings.length,2)
+    releaseTurn('sess-1',88)
     await run('ros-rename','新标题','确认修改当前项目的标题')
     assert.equal(load(await readFile(join(root,'project.yaml'),'utf8')).title,'新标题')
     assert.equal((await readRegistry(ws)).entries[0].id,'p')
@@ -2502,7 +2511,7 @@ test('requirements keep the original words, refuse stale edits and distinguish o
     assert.doesNotMatch(view.text,/放弃路线|r-001/)
     assert.equal(await read(),original)
     const run=(name,...values)=>invoke(host,name,'',async()=>values.shift()).result
-    assert.equal((await run('ros-add-rule','保留原件','确认新增')).kind,'success')
+    assert.equal((await invoke(host,'ros-add-rule','保留原件').result).kind,'success')
     const label='【全项目】保留原件'
     const raw=await read()
     const stale=await invoke(host,'ros-edit-rule','',async (question,options)=>{

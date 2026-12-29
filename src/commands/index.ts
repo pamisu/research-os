@@ -7,7 +7,7 @@
  *
  * The human-only handlers never borrow a model turn to collect a decision.
  */
-import { requirements, type Ask } from './requirements.js'
+import { requirements, type Ask, type ReviewedRule } from './requirements.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { inspectRebuild, backupRebuild, rebuildSummary, refreshGuides } from '../kernel/rebuild.js'
 import { lstat, mkdir, readFile, readdir, rename as renamePath, rm, stat, writeFile } from 'node:fs/promises'
@@ -168,6 +168,7 @@ export interface CommandResult {
 }
 
 export interface CommandInvocation {
+  readonly reviewed?: ReviewedRule
   readonly agent: { readonly id: string; followup(message: unknown): void }
   readonly ask?: Ask
   readonly signal?: AbortSignal
@@ -193,6 +194,7 @@ export interface CommandTarget {
 }
 
 export interface CommandHost {
+  prepareRules?(invocation:CommandInvocation, target:CommandTarget):void
   /** Resolve the workspace and single project for a session; throws when ambiguous. */
   resolveTarget(agentId: string): Promise<CommandTarget>
   /** Resolve only the workspace, for commands that run before a project exists. */
@@ -1167,7 +1169,7 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
 
   for (const [name, description] of [
     ['ros-rule','只读查看研究者要求。可输入“历史”查看变更。'],
-    ['ros-add-rule','新增一条研究者要求。可直接附上本人原话。'],
+    ['ros-add-rule','留空由 AI 汇总候选并请本人确认，或直接附上要求，每行一条。'],
     ['ros-edit-rule','选择要求原文，修改并确认。旧版本保留。'],
     ['ros-drop-rule','选择要求原文并说明撤回原因。'],
   ] as const) {
@@ -1176,7 +1178,14 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
       async handler(invocation) {
         try {
           const target = await host.resolveTarget(invocation.agent.id)
-          const text = await requirements(target, name, invocation.rawInput.trim(), questions(invocation))
+          if (name==='ros-add-rule' && !invocation.rawInput.trim() && host.prepareRules && invocation.ask && !invocation.reviewed) {
+            host.prepareRules(invocation,target)
+            invocation.agent.followup(turnMessage(
+              '根据当前讨论，逐条整理本人明确想登记的研究要求，保留范围，不引入额外条件。用 research_propose_requirements 提交候选，等本人一次确认。不确定先问，拒绝或取消后停止。不要修改其他文件。', name))
+            return {kind:'success',text:'正在整理候选要求，确认前不会写入。'}
+          }
+          const literal = invocation.rawInput.trim()
+          const text = await requirements(target, name, name==='ros-add-rule' && literal==='手动填写' ? '' : literal, questions(invocation), invocation.reviewed)
           return {kind:'success', text}
         } catch (e) { return {kind:'error', text:errorText(e)} }
       },

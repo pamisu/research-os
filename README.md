@@ -53,6 +53,8 @@ profile 记的是 `git+https://…#<commit>`，仓库公开，换一台机器不
 
 ## 命令
 
+[让助手从讨论中整理要求，自己一次确认](docs/codex.md#从讨论到正式决定)。
+
 **先选动作，再说任务。** 普通聊天只用于讨论。想接手就选 `ros-session`，要保存时另选 `ros-save`。在 Codex 技能菜单搜索名称，或输入 `$research-os:ros-session`。DSH 在会话输入 `/ros-session`。忘记名称时用 `ros` 查看分组导航。
 
 | 想做什么 | DSH 命令 | 这一步会做什么 |
@@ -61,7 +63,7 @@ profile 记的是 `git+https://…#<commit>`，仓库公开，换一台机器不
 | 接手与保存 | `/ros-session`、`/ros-save` | 接手时只读，保存只写交接 |
 | 立题、实证、成稿 | `/ros-frame`、`/ros-prove`、`/ros-present` | 只执行点名的研究任务 |
 | 审查与讨论 | `/ros-review`、`/ros-check`、`/ros-next` | 分别做学术评审、只读文字检查、只读讨论下一步 |
-| 研究者要求 | `/ros-rule`、`/ros-add-rule`、`/ros-edit-rule`、`/ros-drop-rule` | 查看、新增、修改、撤回。修改与撤回按原文选择 |
+| 研究者要求 | `/ros-rule`、`/ros-add-rule`、`/ros-edit-rule`、`/ros-drop-rule` | 查看、新增、修改、撤回。候选可由 AI 汇总，本人确认后才生效 |
 | 阶段 | `/ros-pass`、`/ros-back` | 由本人推进或回退，回退理由只记入阶段事件 |
 | 项目列表与选择 | `/ros-project`、`/ros-use` | 列出项目，按名称和目录选择 |
 | 新建与接管 | `/ros-new`、`/ros-adopt` | 新建空项目或将已有材料接入工作区 |

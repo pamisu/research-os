@@ -34,7 +34,7 @@ export interface ArtifactOwner {
  * refuse a turn armed by a read-only skill, so the rule is enforced by the
  * kernel rather than by the skill body.
  */
-export const READ_ONLY_SKILLS: ReadonlySet<string> = new Set(['ros-next', 'ros-check', 'ros-session'])
+export const READ_ONLY_SKILLS: ReadonlySet<string> = new Set(['ros-next', 'ros-check', 'ros-session','ros-add-rule'])
 
 export function isReadOnlySkill(name: string): boolean {
   return READ_ONLY_SKILLS.has(name)

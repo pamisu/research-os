@@ -31,7 +31,7 @@
 3. 运行形态（四个部分、一条命令、permit、写入判定）
 4. 数据契约：项目目录就是状态机
 5. 三个阶段与门禁（合取式九项、失效传播、回退、stalled、一次完整走查）
-6. 层一：插件装配 `src/index.ts`（提示段、钩子、11 条路由、12 个工具）
+6. 层一：插件装配 `src/index.ts`（提示段、钩子、11 条路由、13 个工具）
 7. 层二：命令层（26 条命令、doctor 修什么）
 8. 层三：策略层（permit、写门禁）
 9. 层四：内核与依赖关系
@@ -502,7 +502,9 @@ order 890。它不是常量字符串而是 provider：每次拼提示时现算�
 | `/research-os/raw` | GET | 按 MIME 返回任意项目文件，带 attachment 头 |
 | `/research-os/health` | GET | 纯文本自检行：加载了几个技能、几个是给人看的 |
 
-### 6.8 12 个工具
+### 6.8 会话工具
+
+DSH 的 `research_propose_requirements` 只在本人发起的要求整理回合中接收一批候选。它在当前会话展示完整文字，确认后一次写入要求表。
 
 | 工具 | 类别 | 干什么 |
 |---|---|---|
@@ -629,12 +631,12 @@ facts 把 7 个工具算作契约工具：`context`、`skill_start`、`write_art
 `/ros-back` 是唯一的后退动作，理由必填。它调 `backStage`，只移动阶段、不改方案版本，
 回执会说明这一点，并说明理由已记入阶段事件。如需长期约束，请另记裁决。改方案走写通道写 `plan.md`，版本自动加一。
 
-研究者要求以 `rulings/rulings.yaml` 中本人确认的原话为准。请用 `/ros-rule` 查看。讨论、临时指令、设计选择和回退理由都不会新增要求。旧版从回退自动生成的记录单独列出供本人核对，保留原件，派生解释不再作为约束。
+研究者要求以 `rulings/rulings.yaml` 中本人确认的文字为准。请用 `/ros-rule` 查看。讨论、临时指令、设计选择和回退理由都不会新增要求。旧版从回退自动生成的记录单独列出供本人核对，保留原件，派生解释不再作为约束。
 
-- `/ros-add-rule` 登记本人原话。请在原文中明确适用范围。在 DSH 中直接附上原话就会登记。
+- `/ros-add-rule` 可以将讨论整理成候选，由你确认。也可由本人手写。
 - `/ros-edit-rule` 让本人选择原文、输入新内容、核对差异并确认。旧记录保留并指向新记录。旧许可不会自动转移到新内容。
 - `/ros-drop-rule` 让本人选择原文，填写理由，确认后停止使用。用 `/ros-rule 历史` 复核原话与变更。
-- Codex 通过 `research_decide` 让本人选择操作和填写内容。DSH 由本人输入会话命令，缺少的信息通过当前会话提问。未收到有效选择、取消或等待期间要求表发生变化时停止。
+- Codex 通过 `research_decide` 让本人核对候选并在会话内确认。DSH 由本人输入会话命令，缺少的信息通过当前会话提问。未收到有效选择、取消或等待期间要求表发生变化时停止。
 
 ### 7.4 `/ros-doctor` 只查，`/ros-project rebuild` 才修
 
@@ -1623,7 +1625,7 @@ projects:
 
 | 层 | 命令 | 规模 | 证明什么 |
 |---|---|---|---|
-| 单元测试 | `pnpm test` | 328 条，28 个文件 | 内核、工具、命令、界面投影的行为 |
+| 单元测试 | `pnpm test` | 330 条，28 个文件 | 内核、工具、命令、界面投影的行为 |
 | 技能 eval | `node scripts/skill-eval.mjs` | 57 条检查 | 技能清单合法、技能行为可复现、反例被拒 |
 | 审计演示 | `node scripts/audit-demo.mjs` | 7 类缺陷 | 每条规则真的会报，修好后回到 0 error |
 | 验收 v5 | `node scripts/acceptance-v5.mjs` | 10 步 | 单入口写通道、命令、视图态 |
@@ -1641,12 +1643,12 @@ projects:
 | 文件 | 条数 | 覆盖 |
 |---|---|---|
 | `audit.test.mjs` | 41 | 每条主要规则的正例与反例 |
-| `codex-host.test.mjs` | 11 | 会话授权、目录隔离、项目迁移、正式写入、执行和阶段检查 |
+| `codex-host.test.mjs` | 13 | 会话授权、目录隔离、项目迁移、正式写入、执行和阶段检查 |
 | `codex-reader.test.mjs` | 10 | 只读项目、历史交接、结果比较与论文索引 |
 | `codex-work.test.mjs` | 5 | 项目连接、跨会话记录、分组指标与原目录保护 |
 | `publications.test.mjs` | 3 | 会议和期刊查询、不同版本的标识与网络限制 |
 | `constraints.test.mjs` | 40 | schema 约束、供给检查、教训与预注册字段 |
-| `tools.test.mjs` | 49 | 12 个工具、命令、`research_run` 端到端、doctor 漂移、改名与重建 |
+| `tools.test.mjs` | 49 | 13 个工具、命令、`research_run` 端到端、doctor 漂移、改名与重建 |
 | `kernel.test.mjs` | 26 | 门禁合取、回退、失效传播、清退、stalled |
 | `plan-amend.test.mjs` | 5 | 任何阶段改方案、版本由写入通道管、证据保留原版本 |
 | `cards.test.mjs` | 20 | 卡解析、形状与条数、论文的别名与占比 |
@@ -1956,9 +1958,9 @@ projects:
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `src/index.ts` | 1,952 | 插件装配：设置解析、技能目录、提示段、命令包装、门禁钩子、permit 钩子、11 条路由、12 个工具 |
-| `src/codex/host.ts` | 220 | 按目录定位项目，复用研究命令和工具 |
-| `src/codex/confirmation.ts` | 149 | Codex 会话内提交、取消和研究者决定 |
+| `src/index.ts` | 2,006 | 插件装配：设置解析、技能目录、提示段、命令包装、门禁钩子、permit 钩子、11 条路由、13 个工具 |
+| `src/codex/host.ts` | 228 | 按目录定位项目，复用研究命令和工具 |
+| `src/codex/confirmation.ts` | 222 | Codex 会话内提交、取消和研究者决定 |
 | `src/codex/ros.ts` | 17 | 启动会话工具或只读查询 |
 | `src/codex/reader.ts` | 537 | 读取项目、实验与文献 |
 | `src/codex/scope.ts` | 14 | 区分科研目录与插件目录 |
@@ -1973,7 +1975,7 @@ projects:
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `src/commands/index.ts` | 1,886 | 26 条命令、指令文本、项目整理与要求管理 |
+| `src/commands/index.ts` | 1,895 | 26 条命令、指令文本、项目整理与要求管理 |
 | `src/policy/active.ts` | 132 | permit 表与生命周期 |
 | `src/policy/gate.ts` | 455 | `tools/pre-execute` 判定：文件、shell、工作区元数据 |
 
@@ -2066,7 +2068,7 @@ projects:
 | 文件 | 条数 | 覆盖 |
 |---|---|---|
 | `test/client-cards.test.mjs` | 119 | 工作台卡片 |
-| `test/codex-host.test.mjs` | 332 | 会话确认与正式操作 |
+| `test/codex-host.test.mjs` | 417 | 会话确认与正式操作 |
 | `test/codex-reader.test.mjs` | 241 | 项目只读查询 |
 | `test/codex-work.test.mjs` | 204 | 讨论、交接与项目连接 |
 | `test/contract-join.test.mjs` | 85 | 合同关联 |
@@ -2075,7 +2077,7 @@ projects:
 | `test/publications.test.mjs` | 57 | 发表记录检索 |
 | `test/audit.test.mjs` | 1,537 | 审计规则 |
 | `test/constraints.test.mjs` | 1,162 | schema 与供给约束 |
-| `test/tools.test.mjs` | 2,531 | 工具与命令 |
+| `test/tools.test.mjs` | 2,540 | 工具与命令 |
 | `test/kernel.test.mjs` | 724 | 门禁、回退、清退、stalled |
 | `test/cards.test.mjs` | 381 | 写作卡 |
 | `test/handoff.test.mjs` | 184 | 会话交接 |

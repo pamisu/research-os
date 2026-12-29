@@ -6798,7 +6798,8 @@ function stageOrder(stage) {
 const READ_ONLY_SKILLS = /* @__PURE__ */ new Set([
 	"ros-next",
 	"ros-check",
-	"ros-session"
+	"ros-session",
+	"ros-add-rule"
 ]);
 function isReadOnlySkill(name) {
 	return READ_ONLY_SKILLS.has(name);
@@ -12286,6 +12287,13 @@ async function retireRoute(root, input) {
 	};
 }
 // lib/types/commands/requirements.js
+/** Exactly one item per line. Never infer a split from punctuation. */
+function batchItems(raw) {
+	const values = raw.split(/\r\n?|\n/).map((v) => v.trim()).filter(Boolean);
+	if (!values.length || values.some((v) => v.length < 4)) throw Error("每行填写一条完整要求，至少四个字。未修改。");
+	if (new Set(values).size !== values.length) throw Error("本批有重复要求。未修改。");
+	return values;
+}
 const read = (file) => readFile(file, "utf8").catch((e) => {
 	if (e.code === "ENOENT") return null;
 	throw e;
@@ -12299,9 +12307,9 @@ function describe(row) {
 		["present", "成稿"],
 		["route", "当前路线"]
 	])).get(scope) ?? scope;
-	return "【" + (row.source === "back" ? "旧版回退记录，待本人核对" : label) + "】" + row.quote;
+	return "【" + (row.source === "back" ? "旧版回退记录，待本人核对" : label) + "】" + row.quote + (row.source === "confirmed_proposal" ? "（本人确认的提议）" : "");
 }
-async function requirements(target, name, input, ask) {
+async function requirements(target, name, input, ask, reviewed) {
 	const file = resolve(target.root, RULINGS_PATH);
 	const original = await read(file);
 	const doc = original === null ? {
@@ -12342,21 +12350,27 @@ async function requirements(target, name, input, ask) {
 		if (!current.length) throw Error("没有可以" + action + "的要求。");
 		const options = current.map(describe);
 		if (new Set(options).size !== options.length) throw Error("存在相同范围、相同原文的要求，无法唯一定位，未修改。");
-		const answer = await ask(project + " · 请选择要" + action + "的原文" + (input ? "\n查找线索：" + input : ""), ["取消", ...options]);
-		old = current[options.indexOf(answer)];
+		if (reviewed) {
+			const matches = current.filter((r) => r.quote === reviewed.old);
+			if (matches.length !== 1) throw Error("原要求已变更或不唯一，未修改。");
+			old = matches[0];
+		} else {
+			const answer = await ask(project + " · 请选择要" + action + "的原文" + (input ? "\n查找线索：" + input : ""), ["取消", ...options]);
+			old = current[options.indexOf(answer)];
+		}
 		if (!old) throw Error("未选中要求，未修改。");
 	}
 	const question = drop ? "请填写撤回理由。" : "请填写要求原文，写明适用范围。";
-	const value = (!old && input ? input : await ask([
+	const value = (reviewed?.text ?? (!old && input ? input : await ask([
 		project,
 		old && describe(old),
 		question
-	].filter(Boolean).join("\n"))).trim();
-	if (!value || /[\r\n]/.test(value)) throw Error("请用一行填写完整内容。未修改。");
-	if (value.length < 4) throw Error("请至少写四个字，说明完整要求或撤回原因。未修改。");
-	const scope = old?.source === "back" ? "global" : old?.scope || "global";
-	if (!drop && current.some((r) => r.source !== "back" && r.quote === value && (r.scope || "global") === scope)) throw Error("该要求已经存在，未重复登记。");
-	if (old || !input) {
+	].filter(Boolean).join("\n")))).trim();
+	if (old && (value.length < 4 || /[\r\n]/.test(value))) throw Error("修改或撤回时请填写一行完整内容，至少四个字。未修改。");
+	const values = old ? [value] : batchItems(value);
+	const scope = reviewed?.scope ?? (old?.source === "back" ? "global" : old?.scope || "global");
+	if (!drop && current.some((r) => r.source !== "back" && values.includes(r.quote) && (r.scope || "global") === scope)) throw Error("该要求已经存在，未重复登记。");
+	if (reviewed?.pending || !reviewed && (old || !input || values.length > 1)) {
 		const preview = [
 			project + " · " + action + "要求",
 			old && describe(old),
@@ -12366,29 +12380,31 @@ async function requirements(target, name, input, ask) {
 		if (await ask(preview.filter(Boolean).join("\n"), ["取消", yes]) !== yes) throw Error("未确认，要求保持不变。");
 	}
 	const at = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-	let id;
-	if (drop && old) {
-		id = old.id;
-		old.dropped = {
-			at,
-			reason: value
-		};
-	} else {
+	const idsAdded = [];
+	if (drop && old) old.dropped = {
+		at,
+		reason: value
+	};
+	else {
 		const highest = rows.reduce((n, r) => Math.max(n, Number(/^r-(\d+)$/i.exec(r.id)?.[1] ?? 0)), 0);
-		if (!Number.isSafeInteger(highest + 1)) throw Error("要求编号异常，未修改。");
-		id = "R-" + String(highest + 1).padStart(3, "0");
-		if (old) old.superseded_by = id;
-		rows.push({
-			id,
-			quote: value,
-			rule: value,
-			scope,
-			at,
-			check: {
-				kind: "manual",
-				ref: "待补"
-			}
-		});
+		if (!Number.isSafeInteger(highest + values.length)) throw Error("要求编号异常，未修改。");
+		for (const quote of values) {
+			const id = "R-" + String(highest + idsAdded.length + 1).padStart(3, "0");
+			idsAdded.push(id);
+			if (old) old.superseded_by = id;
+			rows.push({
+				id,
+				quote,
+				rule: quote,
+				scope,
+				at,
+				...reviewed ? { source: "confirmed_proposal" } : {},
+				check: {
+					kind: "manual",
+					ref: "待补"
+				}
+			});
+		}
 	}
 	const tmp = file + "." + randomUUID() + ".tmp";
 	await mkdir(dirname(file), { recursive: true });
@@ -12409,10 +12425,11 @@ async function requirements(target, name, input, ask) {
 		project: target.entry.id,
 		generated: [RULINGS_PATH],
 		data: drop ? {
-			id,
+			id: old?.id,
 			reason: value
 		} : {
-			id,
+			id: idsAdded[0],
+			ids: idsAdded,
 			total: rows.length,
 			previous: old?.id
 		}
@@ -12420,7 +12437,7 @@ async function requirements(target, name, input, ask) {
 	return [
 		"已" + action + "要求",
 		old && describe(old),
-		(drop ? "理由：" : "原文：") + value,
+		(drop ? "理由：" : reviewed ? "确认内容：" : "原文：") + value,
 		!recorded && "要求表已更新，但账本写入失败，请核对后再操作。"
 	].filter(Boolean).join("\n");
 }
@@ -13657,7 +13674,7 @@ function registerCommands(registry, host) {
 	}));
 	for (const [name, description] of [
 		["ros-rule", "只读查看研究者要求。可输入“历史”查看变更。"],
-		["ros-add-rule", "新增一条研究者要求。可直接附上本人原话。"],
+		["ros-add-rule", "留空由 AI 汇总候选并请本人确认，或直接附上要求，每行一条。"],
 		["ros-edit-rule", "选择要求原文，修改并确认。旧版本保留。"],
 		["ros-drop-rule", "选择要求原文并说明撤回原因。"]
 	]) disposers.push(registry.register({
@@ -13666,9 +13683,19 @@ function registerCommands(registry, host) {
 		input: { hint: description },
 		async handler(invocation) {
 			try {
+				const target = await host.resolveTarget(invocation.agent.id);
+				if (name === "ros-add-rule" && !invocation.rawInput.trim() && host.prepareRules && invocation.ask && !invocation.reviewed) {
+					host.prepareRules(invocation, target);
+					invocation.agent.followup(turnMessage("根据当前讨论，逐条整理本人明确想登记的研究要求，保留范围，不引入额外条件。用 research_propose_requirements 提交候选，等本人一次确认。不确定先问，拒绝或取消后停止。不要修改其他文件。", name));
+					return {
+						kind: "success",
+						text: "正在整理候选要求，确认前不会写入。"
+					};
+				}
+				const literal = invocation.rawInput.trim();
 				return {
 					kind: "success",
-					text: await requirements(await host.resolveTarget(invocation.agent.id), name, invocation.rawInput.trim(), questions(invocation))
+					text: await requirements(target, name, name === "ros-add-rule" && literal === "手动填写" ? "" : literal, questions(invocation), invocation.reviewed)
 				};
 			} catch (e) {
 				return {
@@ -14989,6 +15016,24 @@ async function rootOf(workspace, entry) {
 /** Both hosts own session identity and project resolution. The tool bodies and
 * their validation, permits and receipts are shared, including instrumented runs. */
 function registerResearchTools(host) {
+	host.register(defineTool({
+		name: "research_propose_requirements",
+		description: "仅在本人调用 /ros-add-rule 的本轮提交候选。每条写清范围，只有本人在 DSH 会话确认后才生效。",
+		parameters: { items: {
+			type: "array",
+			items: { type: "string" },
+			required: true
+		} },
+		output: textOutput(),
+		async execute(args) {
+			try {
+				if (!host.proposeRules) throw Error("当前宿主请使用 research_decide。");
+				return textResult(await host.proposeRules(args.items));
+			} catch (error) {
+				return textResult("Error: " + (error instanceof Error ? error.message : String(error)));
+			}
+		}
+	}));
 	/**
 	* Prose files whose vocabulary is policed at the point of writing. `plan.md` is
 	* the addition: it replaced the route card (already listed) as the one place a
@@ -15956,6 +16001,110 @@ function assertResearchTarget(root) {
 		if (dir === dirname(dir)) return;
 	}
 }
+// lib/types/codex/proposal.js
+const actions = [
+	"新增要求",
+	"修改要求",
+	"撤回要求",
+	"推进阶段",
+	"回退阶段",
+	"修改项目标题",
+	"搬迁项目",
+	"删除项目"
+];
+const proposalSchema = {
+	type: "object",
+	additionalProperties: false,
+	required: ["action"],
+	description: "只准备待确认内容。新增时 items 每条一个字符串。修改或撤回时 original 填现有完整原文，text 填替换文字或理由。",
+	properties: {
+		action: {
+			type: "string",
+			enum: actions
+		},
+		items: {
+			type: "array",
+			items: { type: "string" }
+		},
+		scope: {
+			type: "string",
+			description: "新增要求的适用范围，例如数据集设计"
+		},
+		original: { type: "string" },
+		text: {
+			type: "string",
+			description: "新内容、回退理由、撤回理由、新标题或目标相对路径"
+		}
+	}
+};
+function sentence(raw) {
+	if (typeof raw !== "string" || !raw.trim() || /[\u0000-\u001f\u007f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/u.test(raw)) throw Error("每一项请提供一行完整文字。未修改项目。");
+	return raw.trim();
+}
+async function prepareDecision(t, data, title) {
+	if (!data || typeof data !== "object" || Array.isArray(data)) throw Error("缺少待确认内容。");
+	const p = data;
+	const action = sentence(p.action);
+	const allowed = action === "新增要求" ? ["items", "scope"] : ["修改要求", "撤回要求"].includes(action) ? ["original", "text"] : ["推进阶段", "删除项目"].includes(action) ? [] : ["text"];
+	if (!actions.includes(action) || Object.keys(p).some((key) => key !== "action" && !allowed.includes(key))) throw Error("操作或候选字段无效，未修改项目。");
+	const lines = [title, "待确认 · " + action];
+	const id = t.entry.id;
+	let line;
+	let rule;
+	if (action.endsWith("要求")) {
+		const records = await readRulings(t.root);
+		if (records.parseErrors) throw Error("要求表无法读取。");
+		const active = records.rulings.filter(isActiveRuling);
+		if (action === "新增要求") {
+			if (!Array.isArray(p.items)) throw Error("请提供要求列表。");
+			const items = batchItems(p.items.map(sentence).join("\n"));
+			const scope = p.scope === void 0 ? "global" : sentence(p.scope);
+			if (active.some((r) => r.scope === scope && items.includes(r.quote))) throw Error("有同范围的重复要求。请先核对，整批未写入。");
+			rule = {
+				text: items.join("\n"),
+				scope
+			};
+			lines.push("适用范围：" + (scope === "global" ? "全项目" : scope), ...items.map((v, i) => i + 1 + ". " + v), "生效要求将从 " + active.length + " 条变为 " + (active.length + items.length) + " 条。");
+			line = "/ros-add-rule";
+		} else {
+			const old = sentence(p.original);
+			const rows = records.rulings.filter((r) => !r.dropped && !r.supersededBy && r.quote === old);
+			if (rows.length !== 1) throw Error("原要求不存在或不唯一，请先查看要求表。");
+			const text = sentence(p.text);
+			const edit = action === "修改要求";
+			rule = {
+				old,
+				text
+			};
+			lines.push("适用范围：" + rows[0].scope, "原文：" + old, (edit ? "改为：" : "理由：") + text);
+			line = edit ? "/ros-edit-rule" : "/ros-drop-rule";
+		}
+	} else if (action === "推进阶段") line = "/ros-pass";
+	else if (action === "删除项目") {
+		lines.push("将永久删除上述整个项目目录和登记记录。");
+		line = "/ros-project remove " + id;
+	} else {
+		const value = sentence(p.text);
+		lines.push(value);
+		if (action === "回退阶段") line = "/ros-back " + value;
+		else if (action === "修改项目标题") line = "/ros-project rename " + id + " " + id + " " + value;
+		else {
+			const target = await normalizeProjectRoot(t.workspace.path, value);
+			assertResearchTarget(canonicalTarget(target.absolute));
+			lines.push(target.absolute);
+			line = "/ros-project move " + id + " " + value;
+		}
+	}
+	const confirm = action === "删除项目" ? "确认删除项目" : "确认";
+	const preview = lines.join("\n");
+	if (preview.length > 12e3 || /[~]{3}|[\u0000-\u0009\u000b-\u001f\u202a-\u202e]/.test(preview)) throw Error("请缩短或拆分本次提议，确保能完整展示。");
+	return {
+		line,
+		rule,
+		preview,
+		confirm
+	};
+}
 // lib/types/codex/host.js
 const writers = /* @__PURE__ */ new Set([
 	"research_write_artifact",
@@ -16025,7 +16174,7 @@ function parseBatch(input) {
 	].some((k) => k in c.args))) throw Error("请提交 command 和 calls。每项包含 tool 与 args。身份、项目和格式由框架确定。");
 	return b;
 }
-async function runHost(directory, action, input, ask, emit, signal) {
+async function runHost(directory, action, input, ask, emit, signal, review) {
 	const root = await realpath(directory);
 	function checkPath(path) {
 		const target = resolve(root, path);
@@ -16085,7 +16234,7 @@ async function runHost(directory, action, input, ask, emit, signal) {
 		resolveTarget: target,
 		resolveWorkspace: async () => workspace
 	});
-	async function command(line) {
+	async function command(line, reviewed) {
 		const [name, ...rest] = line.slice(1).split(" ");
 		const cmd = commands.get(name);
 		if (!cmd) throw Error("未知命令");
@@ -16099,6 +16248,7 @@ async function runHost(directory, action, input, ask, emit, signal) {
 			},
 			rawInput: rest.join(" "),
 			signal,
+			reviewed,
 			...action === "human" ? { ask: async (message, choices) => {
 				await check();
 				const answer = await ask(message, { choices });
@@ -16130,17 +16280,24 @@ async function runHost(directory, action, input, ask, emit, signal) {
 		if (input) throw Error("阶段与裁决只能由本人在会话里输入。");
 		checkPath("project.yaml");
 		checkPath("rulings/rulings.yaml");
-		const answer = await ask("项目 " + (t.entry.title || t.entry.id) + " · " + {
+		const title = "项目 " + (t.entry.title || t.entry.id) + " · " + {
 			frame: "立题",
 			prove: "实证",
 			present: "成稿"
-		}[await readStage(root)] + "\n" + root);
+		}[await readStage(root)] + "\n" + root;
+		if (review) {
+			const proposal = await prepareDecision(t, review.data, title);
+			if (!await review.accept(proposal.preview, before, workspace.path, proposal.confirm)) return;
+			await check();
+			return command(proposal.line, proposal.rule);
+		}
+		const answer = await ask(title);
 		if (answer === null) {
 			emit("会话表单已送达并收到本人回复。未提交决定，未修改项目。");
 			return;
 		}
 		const line = answer.trim();
-		if (!/^\/ros-(?:pass|back [^\r\n]+|add-rule(?: [^\r\n]+)?|edit-rule|drop-rule|rename|move|remove)$/.test(line)) throw Error("未收到有效决定。未修改项目。");
+		if (!/^\/ros-(?:pass|back [^\r\n]+|add-rule(?: [\s\S]+)?|edit-rule|drop-rule|rename|move|remove)$/.test(line)) throw Error("未收到有效决定。未修改项目。");
 		await check();
 		return command(line);
 	}
@@ -16254,17 +16411,24 @@ const tools = [{
 	}
 }, {
 	name: "research_decide",
-	description: "研究者明确要求检查表单、推进、回退、新增、修改、撤回要求或管理当前项目时使用。只能由本人在会话表单中选择。未收到决定时停止，不自动重试。",
+	description: "研究者显式发起后，用 proposal 提交候选内容。默认将返回的预览原样作为完整回复，等本人下一条消息确认。本人要求点击确认时使用 form。未传 proposal 时打开手填表单。禁止代确认或自动重试。",
 	inputSchema: {
 		type: "object",
 		additionalProperties: false,
 		required: ["directory"],
-		properties: { directory }
+		properties: {
+			directory,
+			proposal: proposalSchema,
+			confirmation: {
+				type: "string",
+				enum: ["chat", "form"]
+			}
+		}
 	}
 }];
-/** Codex handles authorization for submissions. Only a live reply to the
-* outstanding decision form can change a stage or record a ruling. */
+/** Drafts exist only in this MCP process, scoped to one Harness thread. */
 async function serve() {
+	const drafts = /* @__PURE__ */ new Map();
 	const send = (data) => process.stdout.write(JSON.stringify({
 		jsonrpc: "2.0",
 		...data
@@ -16309,7 +16473,7 @@ async function serve() {
 			},
 			note: {
 				type: "string",
-				title: "新增要求的完整原文，或回退阶段的理由",
+				title: "新增要求（每行一条）或回退理由",
 				description: "其他操作请留空。修改与撤回时会显示要求原文。"
 			}
 		};
@@ -16345,13 +16509,15 @@ async function serve() {
 		if (answer?.action === "decline") throw Error("会话返回 decline" + timing + "，未收到研究者决定。未修改项目。此回执无法区分本人拒绝与宿主自动拒绝。若未见表单，请在 Codex 主会话选择按需审批（on-request）并允许 MCP 表单。等待本人明确要求后再发起。也可由本人在 DSH 会话中操作。");
 		if (answer?.action !== "accept" || typeof answer.content?.choice !== "string") throw Error("研究者决定表单没有返回有效答复。未修改项目。");
 		const { choice, note } = answer.content;
+		if (note !== void 0 && typeof note !== "string") throw Error("原文栏格式无效，未修改项目。");
 		if (Object.keys(answer.content).some((key) => !Object.hasOwn(properties, key))) throw Error("表单包含未请求的字段，未修改项目。");
 		if (field) {
 			if (field.choices && !field.choices.includes(choice)) throw Error("请在当前选项中选择。未修改项目。");
 			return String(choice);
 		}
 		const text = typeof note === "string" ? note.trim() : "";
-		if (/[\r\n]/.test(text) || text && choice !== "回退阶段" && choice !== "新增要求") throw Error("请核对决定与原文。未修改项目。");
+		if (choice !== "新增要求" && /[\r\n]/.test(text)) throw Error("回退理由请写在一行。未修改项目。");
+		if (text && choice !== "回退阶段" && choice !== "新增要求") throw Error("当前操作请留空原文栏。未修改项目。");
 		if (choice === "仅检查会话表单") return null;
 		if (choice === "推进阶段") return "/ros-pass";
 		if (choice === "回退阶段" && text) return "/ros-back " + text;
@@ -16363,18 +16529,86 @@ async function serve() {
 		if (choice === "删除项目") return "/ros-remove";
 		throw Error("请核对操作，回退时需填写理由。未修改项目。");
 	};
+	function display(preview, confirm) {
+		return "~~~text\n" + preview + "\n~~~\n\n如全部同意，请单独回复「" + confirm + "」。其他回复将作废本次提议。";
+	}
+	async function hook(id, args, thread) {
+		const draft = drafts.get(thread);
+		const sendHook = (message) => reply(id, { content: [{
+			type: "text",
+			text: JSON.stringify(message ? { hookSpecificOutput: {
+				hookEventName: "UserPromptSubmit",
+				additionalContext: message
+			} } : {})
+		}] });
+		if (!draft) return sendHook();
+		drafts.delete(thread);
+		if (Date.now() > draft.expires || typeof args.cwd !== "string" || !isAbsolute(args.cwd) || ![draft.directory, draft.workspace].includes(resolve(args.cwd)) || typeof args.turn !== "string" || !args.turn) return sendHook();
+		if (args.event === "Stop") {
+			if (typeof args.message === "string" && args.message.trim().replaceAll("\r\n", "\n") === draft.display) drafts.set(thread, {
+				...draft,
+				shownTurn: args.turn
+			});
+			return sendHook();
+		}
+		if (!draft.shownTurn || args.turn === draft.shownTurn || args.event !== "UserPromptSubmit" || typeof args.message !== "string" || args.message.trim() !== draft.confirm) return sendHook();
+		const updates = [];
+		try {
+			await runHost(draft.directory, "human", "", ask, (x) => updates.push(x), controller.signal, {
+				data: draft.data,
+				async accept(preview, revision, workspace, confirm) {
+					if (draft.revision !== revision || draft.workspace !== workspace || draft.display !== display(preview, confirm)) throw Error("项目已变化，原提议失效。请重新核对。");
+					return true;
+				}
+			});
+			return sendHook("Research OS 已执行本次确认。请报告回执，不要再次提交。\n" + updates.join("\n"));
+		} catch (e) {
+			return sendHook("Research OS 未完成确认，请报告并核对，不要重试。" + (e instanceof Error ? e.message : String(e)));
+		}
+	}
 	async function invoke(id, params) {
 		const out = [];
 		try {
 			const tool = tools.find((t) => t.name === params.name);
 			const args = params.arguments;
+			const meta = params._meta;
+			const thread = typeof meta?.threadId === "string" ? meta.threadId : "";
+			if (tool?.name === "research_decide" && args && thread && args.session === thread && Object.keys(meta).every((k) => k === "threadId" || k === "progressToken") && (args.event === "UserPromptSubmit" || args.event === "Stop") && Object.keys(args).sort().join(",") === "cwd,event,message,session,turn") {
+				await hook(id, args, thread);
+				return;
+			}
 			if (!tool || !args || typeof args.directory !== "string" || !isAbsolute(args.directory) || Object.keys(args).some((key) => !Object.hasOwn(tool.inputSchema.properties, key))) throw Error("请使用项目绝对目录。阶段与裁决只能由本人在会话里输入。");
 			const decision = tool.name === "research_decide";
+			if (thread) drafts.delete(thread);
+			for (const [key, draft] of drafts) if (draft.expires < Date.now()) drafts.delete(key);
+			if (args.confirmation !== void 0 && (!args.proposal || !["chat", "form"].includes(String(args.confirmation)))) throw Error("请先提供候选内容和有效确认方式。");
 			const input = decision ? "" : JSON.stringify({
 				command: args.command,
 				calls: args.calls
 			});
-			await runHost(args.directory, decision ? "human" : "submit", input, ask, (text) => out.push(text), controller.signal);
+			const directory = args.directory;
+			await runHost(directory, decision ? "human" : "submit", input, ask, (text) => out.push(text), controller.signal, decision && args.proposal !== void 0 ? {
+				data: args.proposal,
+				async accept(preview, revision, workspace, confirm) {
+					if (args.confirmation === "form") {
+						if (await ask(preview, { choices: ["取消", confirm] }) !== confirm) throw Error("本次提议已取消，未写入。");
+						return true;
+					}
+					if (!thread) throw Error("缺少 Harness 会话标识，未发起文字确认。");
+					const text = display(preview, confirm);
+					drafts.set(thread, {
+						directory: resolve(directory),
+						data: args.proposal,
+						display: text,
+						revision,
+						workspace,
+						confirm,
+						expires: Date.now() + 6e5
+					});
+					out.push(text);
+					return false;
+				}
+			} : void 0);
 			reply(id, { content: [{
 				type: "text",
 				text: out.join("\n")
@@ -16425,7 +16659,7 @@ async function serve() {
 				capabilities: { tools: {} },
 				serverInfo: {
 					name: "research_os",
-					version: "0.5.0"
+					version: "0.5.1"
 				}
 			});
 		} else if (method === "ping") reply(id, {});

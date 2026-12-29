@@ -170,7 +170,7 @@ test('Codex asks only for human decisions and ignores stale or invalid replies',
   const tools=(await receive()).result.tools
   assert.deepEqual(tools.map(t=>t.name).sort(),['research_decide','research_submit'])
   const decision=tools.find(t=>t.name==='research_decide')
-  assert.deepEqual(Object.keys(decision.inputSchema.properties),['directory'])
+  assert.deepEqual(Object.keys(decision.inputSchema.properties),['directory','proposal','confirmation'])
   assert.equal(decision.inputSchema.additionalProperties,false)
   decide(12,{interface:'windows'})
   assert.equal((await receive()).result.isError,true)
@@ -328,4 +328,89 @@ test('flat Codex commands restrict handoff writes and require a live decision to
   await runHost(root,'human','',async()=>steps.shift(),()=>{})
   assert.match(await call(root,'rules'),/保留样本和原始标注/)
   assert.match(await call(root,'rule-history'),/保留样本 → 保留样本和原始标注/)
+})
+
+test('chat decisions require an unchanged preview and the next human prompt of the same session',async t=>{
+  const {root,ws}=await fixture(t,'frame-ready')
+  const {request,receive}=await connect(t,ws,{})
+  const rules=()=>load(read(root,'rulings/rulings.yaml')).rulings
+  const initial=rules().length
+  let i=0
+  async function send(args,meta={}){
+    request(++i+10,'tools/call',{name:'research_decide',arguments:args,_meta:{threadId:'local',...meta}})
+    const r=await receive()
+    return r.result.content[0].text
+  }
+  const items=['核对采集依据','保留原始记录']
+  const draft=(proposal={action:'新增要求',items,scope:'数据集设计'})=>send({directory:root,proposal},{callId:'model'})
+  const hook=(event,message,meta)=>send({event,session:'local',turn:String(i),cwd:ws,message},meta)
+  const show=(text)=>hook('Stop',text)
+  const reply=(text,meta)=>hook('UserPromptSubmit',text,meta)
+  await show((await draft())+'擅自追加')
+  await reply('确认')
+  assert.equal(rules().length,initial)
+  await show(await draft())
+  await reply('再修改一下')
+  await reply('确认')
+  assert.equal(rules().length,initial)
+  await show(await draft())
+  await reply('确认',{callId:'model'})
+  await reply('确认',{threadId:'other'})
+  assert.equal(rules().length,initial)
+  writeFileSync(join(root,'rulings/rulings.yaml'),read(root,'rulings/rulings.yaml')+'# updated\n')
+  assert.match(await reply('确认'),/变化/)
+  assert.equal(rules().length,initial)
+  const preview=await draft()
+  assert.ok(items.every(item=>preview.includes(item)))
+  await show(preview)
+  assert.match(await reply('确认'),/已新增/)
+  await reply('确认')
+  assert.equal(rules().length,initial+2)
+  assert.deepEqual(rules().slice(-2).map(r=>r.quote),items)
+  await show(await draft({action:'修改要求',original:items[0],text:'核对采集授权依据'}))
+  await reply('确认')
+  assert.equal(rules().at(-1).quote,'核对采集授权依据')
+  await show(await draft({action:'撤回要求',original:items[1],text:'复核已完成'}))
+  await reply('确认')
+  assert.equal(rules().at(-2).dropped.reason,'复核已完成')
+  await show(await draft({action:'推进阶段'}))
+  await reply('确认')
+  assert.equal(load(read(root,'project.yaml')).stage,'prove')
+  await show(await draft({action:'回退阶段',text:'需要另行核对'}))
+  await reply('确认')
+  assert.equal(load(read(root,'project.yaml')).stage,'frame')
+  await show(await draft({action:'删除项目'}))
+  await reply('确认')
+  assert.ok(existsSync(root))
+})
+
+test('form decisions confirm an AI batch once, or accept manually entered lines',async t=>{
+  const {root,ws}=await fixture(t,'frame-ready')
+  const {request,receive,send}=await connect(t,ws,{elicitation:{form:{}}})
+  const rules=()=>load(read(root,'rulings/rulings.yaml')).rulings
+  const before=rules().length
+  const items=['核对采集依据','保留原始记录']
+  function submit(id,fields={}){
+    request(id,'tools/call',{name:'research_decide',arguments:{directory:root,...fields}})
+  }
+  function accept(prompt,content){send({id:prompt.id,result:{action:'accept',content}})}
+  const fields={confirmation:'form',proposal:{action:'新增要求',items}}
+  submit(2,fields)
+  const cancelled=await receive()
+  assert.ok(items.every(x=>cancelled.params.message.includes(x)))
+  send({id:cancelled.id,result:{action:'decline'}})
+  assert.ok((await receive()).result.isError)
+  assert.equal(rules().length,before)
+  submit(3,fields)
+  accept(await receive(),{choice:'确认'})
+  assert.ok(!(await receive()).result.isError)
+  assert.deepEqual(rules().slice(-2).map(r=>r.quote),items)
+  submit(4,{...fields,proposal:{action:'新增要求',items:[items[0],'不应写入的要求']}})
+  assert.ok((await receive()).result.isError)
+  assert.equal(rules().length,before+2)
+  submit(5)
+  accept(await receive(),{choice:'新增要求',note:'要求甲完整内容\r\n要求乙完整内容'})
+  accept(await receive(),{choice:'确认新增'})
+  assert.ok(!(await receive()).result.isError)
+  assert.equal(rules().length,before+4)
 })

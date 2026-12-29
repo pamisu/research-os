@@ -50,6 +50,7 @@
     "eval": "node scripts/skill-eval.mjs",
     "audit": "node scripts/audit-demo.mjs",
     "accept": "node scripts/acceptance-v5.mjs",
+    "accept-codex-chat": "node scripts/verify-codex-chat.mjs",
     "accept-codex-form": "node scripts/verify-codex-form.mjs",
     "accept-stages": "node scripts/acceptance-iris.mjs",
     "facts": "node scripts/facts.mjs",

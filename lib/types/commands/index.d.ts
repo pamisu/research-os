@@ -7,7 +7,7 @@
  *
  * The human-only handlers never borrow a model turn to collect a decision.
  */
-import { type Ask } from './requirements.js';
+import { type Ask, type ReviewedRule } from './requirements.js';
 import type { ProjectEntry } from '../registry.js';
 import type { ProjectContext } from '../kernel/context.js';
 import type { Stage } from '../kernel/stage.js';
@@ -38,6 +38,7 @@ export interface CommandResult {
     readonly text?: string;
 }
 export interface CommandInvocation {
+    readonly reviewed?: ReviewedRule;
     readonly agent: {
         readonly id: string;
         followup(message: unknown): void;
@@ -68,6 +69,7 @@ export interface CommandTarget {
     readonly root: string;
 }
 export interface CommandHost {
+    prepareRules?(invocation: CommandInvocation, target: CommandTarget): void;
     /** Resolve the workspace and single project for a session; throws when ambiguous. */
     resolveTarget(agentId: string): Promise<CommandTarget>;
     /** Resolve only the workspace, for commands that run before a project exists. */

@@ -23,6 +23,21 @@ interface Row {
   dropped?: { at: string; reason: string }
 }
 
+/** Exactly one item per line. Never infer a split from punctuation. */
+export function batchItems(raw: string) {
+  const values = raw.split(/\r\n?|\n/).map(v=>v.trim()).filter(Boolean)
+  if (!values.length || values.some(v=>v.length<4)) throw Error('每行填写一条完整要求，至少四个字。未修改。')
+  if (new Set(values).size !== values.length) throw Error('本批有重复要求。未修改。')
+  return values
+}
+
+export interface ReviewedRule {
+  pending?: boolean
+  old?: string
+  text: string
+  scope?: string
+}
+
 const read = (file: string) => readFile(file, 'utf8').catch((e: NodeJS.ErrnoException) => {
   if (e.code === 'ENOENT') return null
   throw e
@@ -32,10 +47,10 @@ function describe(row: Row): string {
   const scope = row.scope || 'global'
   const label = new Map([['global','全项目'],['frame','立题'],['prove','实证'],['present','成稿'],['route','当前路线']]).get(scope) ?? scope
   const legacy = row.source === 'back' ? '旧版回退记录，待本人核对' : label
-  return '【' + legacy + '】' + row.quote
+  return '【' + legacy + '】' + row.quote + (row.source==='confirmed_proposal' ? '（本人确认的提议）' : '')
 }
 
-export async function requirements(target: CommandTarget, name: RuleCommand, input: string, ask: Ask) {
+export async function requirements(target: CommandTarget, name: RuleCommand, input: string, ask: Ask, reviewed?: ReviewedRule) {
   const file = resolve(target.root, RULINGS_PATH)
   const original = await read(file)
   const doc = original === null ? {version:1, project:target.entry.id, rulings:[]} : load(original)
@@ -74,35 +89,42 @@ export async function requirements(target: CommandTarget, name: RuleCommand, inp
     if (!current.length) throw Error('没有可以' + action + '的要求。')
     const options = current.map(describe)
     if (new Set(options).size !== options.length) throw Error('存在相同范围、相同原文的要求，无法唯一定位，未修改。')
-    const answer = await ask(project + ' · 请选择要' + action + '的原文' + (input ? '\n查找线索：' + input : ''), ['取消', ...options])
-    old = current[options.indexOf(answer)]
+    if (reviewed) {
+      const matches = current.filter(r=>r.quote===reviewed.old)
+      if (matches.length!==1) throw Error('原要求已变更或不唯一，未修改。')
+      old=matches[0]
+    } else {
+      const answer = await ask(project + ' · 请选择要' + action + '的原文' + (input ? '\n查找线索：' + input : ''), ['取消', ...options])
+      old = current[options.indexOf(answer)]
+    }
     if (!old) throw Error('未选中要求，未修改。')
   }
   const question = drop ? '请填写撤回理由。' : '请填写要求原文，写明适用范围。'
-  const value = (!old && input ? input : await ask([project, old && describe(old), question].filter(Boolean).join('\n'))).trim()
-  if (!value || /[\r\n]/.test(value)) throw Error('请用一行填写完整内容。未修改。')
-  if (value.length < 4) throw Error('请至少写四个字，说明完整要求或撤回原因。未修改。')
-  const scope = old?.source === 'back' ? 'global' : old?.scope || 'global'
-  if (!drop && current.some(r => r.source !== 'back' && r.quote === value && (r.scope || 'global') === scope)) {
+  const value = (reviewed?.text ?? (!old && input ? input : await ask([project, old && describe(old), question].filter(Boolean).join('\n')))).trim()
+  if (old && (value.length < 4 || /[\r\n]/.test(value))) throw Error('修改或撤回时请填写一行完整内容，至少四个字。未修改。')
+  const values = old ? [value] : batchItems(value)
+  const scope = reviewed?.scope ?? (old?.source === 'back' ? 'global' : old?.scope || 'global')
+  if (!drop && current.some(r => r.source !== 'back' && values.includes(r.quote) && (r.scope || 'global') === scope)) {
     throw Error('该要求已经存在，未重复登记。')
   }
-  if (old || !input) {
+  if (reviewed?.pending || (!reviewed && (old || !input || values.length>1))) {
     const preview = [project + ' · ' + action + '要求', old && describe(old), (drop ? '撤回理由：' : '新原文：') + value]
     const yes = '确认' + action
     if (await ask(preview.filter(Boolean).join('\n'), ['取消',yes]) !== yes) throw Error('未确认，要求保持不变。')
   }
   const at = new Date().toISOString().slice(0,10)
-  let id: string
+  const idsAdded: string[] = []
   if (drop && old) {
-    id = old.id
     old.dropped = {at, reason:value}
   } else {
     const highest = rows.reduce((n,r) => Math.max(n, Number(/^r-(\d+)$/i.exec(r.id)?.[1] ?? 0)),0)
-    if (!Number.isSafeInteger(highest+1)) throw Error('要求编号异常，未修改。')
-    id = 'R-' + String(highest+1).padStart(3,'0')
-    if (old) old.superseded_by = id
-    rows.push({id, quote:value, rule:value, scope,
-      at, check:{kind:'manual',ref:'待补'}})
+    if (!Number.isSafeInteger(highest+values.length)) throw Error('要求编号异常，未修改。')
+    for (const quote of values) {
+      const id = 'R-' + String(highest+idsAdded.length+1).padStart(3,'0')
+      idsAdded.push(id)
+      if (old) old.superseded_by = id
+      rows.push({id, quote, rule:quote, scope, at, ...(reviewed ? {source:'confirmed_proposal'} : {}), check:{kind:'manual',ref:'待补'}})
+    }
   }
   const tmp = file + '.' + randomUUID() + '.tmp'
   await mkdir(dirname(file),{recursive:true})
@@ -115,8 +137,8 @@ export async function requirements(target: CommandTarget, name: RuleCommand, inp
   const recorded = await appendEvent(target.root, {
     type:drop ? 'ruling.drop' : old ? 'ruling.edit' : 'ruling.add', actor:'human',
     project:target.entry.id, generated:[RULINGS_PATH],
-    data:drop ? {id,reason:value} : {id,total:rows.length,previous:old?.id},
+    data:drop ? {id:old?.id,reason:value} : {id:idsAdded[0],ids:idsAdded,total:rows.length,previous:old?.id},
   }).then(()=>true,()=>false)
-  return ['已' + action + '要求',old && describe(old), (drop?'理由：':'原文：')+value,
+  return ['已' + action + '要求',old && describe(old), (drop?'理由：':reviewed?'确认内容：':'原文：')+value,
     !recorded && '要求表已更新，但账本写入失败，请核对后再操作。'].filter(Boolean).join('\n')
 }

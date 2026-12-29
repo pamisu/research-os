@@ -13,6 +13,8 @@ import { readRewrite } from '../kernel/rebuild.js'
 import { violationsOf, type JsonSchemaNode } from '../kernel/tool-def.js'
 import type { AskDecision } from './confirmation.js'
 import { assertResearchTarget } from './scope.js'
+import { prepareDecision, type Review } from './proposal.js'
+import type { ReviewedRule } from '../commands/requirements.js'
 
 type Tool = Parameters<Parameters<typeof registerResearchTools>[0]['register']>[0]
 type Call = {tool: string; args: Record<string, unknown>}
@@ -64,7 +66,7 @@ function parseBatch(input:string):Batch {
   return b
 }
 
-export async function runHost(directory:string, action:string, input:string, ask:AskDecision, emit:(text:string)=>void, signal?:AbortSignal) {
+export async function runHost(directory:string, action:string, input:string, ask:AskDecision, emit:(text:string)=>void, signal?:AbortSignal, review?:Review) {
   const root = await realpath(directory)
   function checkPath(path:string) {
     const target=resolve(root,path)
@@ -109,14 +111,14 @@ export async function runHost(directory:string, action:string, input:string, ask
   registerCommands({register(cmd){ commands.set(cmd.name,cmd); return ()=>{} }},{
     resolveTarget:target, resolveWorkspace:async()=>workspace,
   })
-  async function command(line:string) {
+  async function command(line:string, reviewed?:ReviewedRule) {
     const [name,...rest] = line.slice(1).split(' ')
     const cmd = commands.get(name)
     if (!cmd) throw Error('未知命令')
     let brief = ''
     const result = await cmd.handler({
       agent:{id,followup(message) {brief = (message as {content:{text:string}[]}).content[0].text}},
-      rawInput:rest.join(' '),signal,
+      rawInput:rest.join(' '),signal,reviewed,
       ...(action==='human' ? {ask:async (message:string,choices?:string[])=>{
         await check()
         const answer=await ask(message,{choices})
@@ -149,13 +151,19 @@ export async function runHost(directory:string, action:string, input:string, ask
     checkPath('project.yaml')
     checkPath('rulings/rulings.yaml')
     const title = '项目 '+(t.entry.title || t.entry.id)+' · '+({frame:'立题',prove:'实证',present:'成稿'})[await readStage(root)]+'\n'+root
+    if (review) {
+      const proposal=await prepareDecision(t,review.data,title)
+      if (!await review.accept(proposal.preview,before,workspace.path,proposal.confirm)) return
+      await check()
+      return command(proposal.line,proposal.rule)
+    }
     const answer = await ask(title)
     if (answer === null) {
       emit('会话表单已送达并收到本人回复。未提交决定，未修改项目。')
       return
     }
     const line = answer.trim()
-    if (!/^\/ros-(?:pass|back [^\r\n]+|add-rule(?: [^\r\n]+)?|edit-rule|drop-rule|rename|move|remove)$/.test(line)) throw Error('未收到有效决定。未修改项目。')
+    if (!/^\/ros-(?:pass|back [^\r\n]+|add-rule(?: [\s\S]+)?|edit-rule|drop-rule|rename|move|remove)$/.test(line)) throw Error('未收到有效决定。未修改项目。')
     await check()
     return command(line)
   }

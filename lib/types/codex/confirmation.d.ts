@@ -1,6 +1,5 @@
 export type AskDecision = (message: string, field?: {
     choices?: string[];
 }) => Promise<string | null>;
-/** Codex handles authorization for submissions. Only a live reply to the
- * outstanding decision form can change a stage or record a ruling. */
+/** Drafts exist only in this MCP process, scoped to one Harness thread. */
 export declare function serve(): Promise<void>;

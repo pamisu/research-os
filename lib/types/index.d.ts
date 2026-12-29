@@ -44,6 +44,7 @@ export declare function apply(rootCtx: Context, config?: unknown): void;
  * their validation, permits and receipts are shared, including instrumented runs. */
 export declare function registerResearchTools(host: {
     register(tool: ReturnType<typeof defineTool>): void;
+    proposeRules?(items: string[]): Promise<string>;
     sessionId(): string | undefined;
     outside(workspace: unknown): Promise<boolean>;
     target(args: Record<string, unknown>): Promise<ToolContext>;

@@ -57,7 +57,8 @@ import type { CommandInvocation } from './commands/index.js'
 import { COMMAND_NAMES, registerCommands } from './commands/index.js'
 import type { GateScope } from './policy/gate.js'
 import { inspect } from './policy/gate.js'
-import { claim, current as currentSkill, currentAuthority, currentPermit, releaseTurn } from './policy/active.js'
+import { arm, claim, current as currentSkill, currentAuthority, currentPermit, releaseTurn } from './policy/active.js'
+import { batchItems, requirements } from './commands/requirements.js'
 import { classifyAgainst } from './kernel/surface.js'
 
 /**
@@ -484,7 +485,13 @@ export function apply(rootCtx: Context, config?: unknown): void {
   // resolveTarget (which refuses an empty or ambiguous registry).
   const resolveWorkspaceForCommand = async (agentId: string): Promise<CommandTarget['workspace']> =>
     resolveActiveWorkspace(ctx, settings, undefined, agentId)
-  const commandHost: CommandHost = { resolveTarget, resolveWorkspace: resolveWorkspaceForCommand }
+  const pendingRules=new Map<string,{target:CommandTarget;agent:CommandInvocation['agent'];permit:ReturnType<typeof currentPermit>}>()
+  const commandHost: CommandHost = { resolveTarget, resolveWorkspace: resolveWorkspaceForCommand,
+    prepareRules({agent},target) {
+      arm(agent.id,'ros-add-rule',target.entry.id)
+      pendingRules.set(agent.id,{target,agent,permit:currentPermit(agent.id)})
+    },
+  }
 
   /** The gate's view of the session: workspace plus every project root in it. */
   const gateScope = async (agentId: string | undefined): Promise<GateScope> => {
@@ -689,10 +696,18 @@ export function apply(rootCtx: Context, config?: unknown): void {
   // keeps a command typed during a running turn working, while the next plain
   // human message still starts unarmed.
   ctx.on('agent/inbox/claimed', ({ agent, turn }) => {
-    if (typeof agent?.id === 'string') claim(agent.id, turn)
+    if (typeof agent?.id === 'string') {
+      const pending=pendingRules.get(agent.id)
+      const before=currentPermit(agent.id)
+      claim(agent.id,turn)
+      if (pending && pending.permit===before) pending.permit=currentPermit(agent.id)
+    }
   })
   ctx.on('agent/turn-stopping', ({ agent, turn }) => {
-    if (typeof agent?.id === 'string') releaseTurn(agent.id, turn)
+    if (typeof agent?.id === 'string') {
+      releaseTurn(agent.id, turn)
+      if (!currentPermit(agent.id)) pendingRules.delete(agent.id)
+    }
   })
 
   // ── browser routes (only when a web server is composed) ───────────────────
@@ -995,6 +1010,32 @@ export function apply(rootCtx: Context, config?: unknown): void {
 
   registerResearchTools({
     register: tool => ctx.tools.register(tool),
+    async proposeRules(values) {
+      const session=currentSessionId(ctx)
+      const pending=session && pendingRules.get(session)
+      const service=questions
+      if (!pending || !service || !session || pending.permit!==currentPermit(session) || pending.permit?.turn==null)
+        throw Error('请由本人在支持会话提问的 DSH 中输入 /ros-add-rule。')
+      pendingRules.delete(session)
+      const items=batchItems(values.join('\n'))
+      const {target,agent,permit}=pending
+      const verify=async()=>{
+        const live=await resolveTarget(session)
+        if (currentPermit(session)!==permit || live.root!==target.root || live.entry.id!==target.entry.id)
+          throw Error('会话或项目发生变化，未登记。')
+      }
+      await verify()
+      const receipt=await requirements(target,'ros-add-rule','',async (question,choices)=>{
+        const result=await service.ask({agent,questions:[{id:'requirements',question,options:choices?.map(label=>({label}))}]})
+        const answer=result.answers[0]
+        await verify()
+        if (result.answers.length!==1 || answer?.id!=='requirements' || answer.custom || answer.selected.length!==1)
+          throw Error('未确认，未新增要求。')
+        return answer.selected[0]
+      },{text:items.join('\n'),pending:true})
+      notifyChange()
+      return receipt
+    },
     sessionId: () => currentSessionId(ctx),
     outside: workspace => landedOutside(ctx, settings, workspace),
     target: args => resolveToolContext(ctx, settings,
@@ -1009,12 +1050,25 @@ export function apply(rootCtx: Context, config?: unknown): void {
  * their validation, permits and receipts are shared, including instrumented runs. */
 export function registerResearchTools(host: {
   register(tool: ReturnType<typeof defineTool>): void
+  proposeRules?(items:string[]):Promise<string>
   sessionId(): string | undefined
   outside(workspace: unknown): Promise<boolean>
   target(args: Record<string, unknown>): Promise<ToolContext>
   gateScope(): Promise<GateScope>
   catalog?: SkillCatalog
 }) {
+  host.register(defineTool({
+    name:'research_propose_requirements',
+    description:'仅在本人调用 /ros-add-rule 的本轮提交候选。每条写清范围，只有本人在 DSH 会话确认后才生效。',
+    parameters:{items:{type:'array',items:{type:'string'},required:true}},
+    output:textOutput(),
+    async execute(args) {
+      try {
+        if (!host.proposeRules) throw Error('当前宿主请使用 research_decide。')
+        return textResult(await host.proposeRules(args.items as string[]))
+      } catch (error) {return textResult('Error: '+(error instanceof Error?error.message:String(error)))}
+    },
+  }))
   // ── the refresh block: cards, voice, vocabulary ───────────────────────────
   // Every prose-writing turn re-reads this; it is what a long generation gets
   // before it starts another section instead of asking the human to restate the
