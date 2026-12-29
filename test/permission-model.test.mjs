@@ -7,6 +7,7 @@
  * `tools.test.mjs`, next to the mock host.
  */
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import {
   ARTIFACT_OWNERS,
@@ -17,6 +18,18 @@ import {
 } from '../lib/types/kernel/capability.js'
 import { COMMAND_AUTHORITY, COMMAND_NAMES } from '../lib/types/commands/index.js'
 import { loadCatalog } from '../lib/types/skills/registry.js'
+
+test('research decisions use only the current Harness session', () => {
+  // An extra transport in the authority adapter must fail the release checks.
+  const source = readFileSync('src/codex/confirmation.ts','utf8')
+  assert.deepEqual([...source.matchAll(/from ['"]([^'"]+)['"]/g)].map(m=>m[1]).sort(),
+    ['./host.js','node:crypto','node:path','node:readline'])
+  assert.doesNotMatch(source,/\b(?:require|import|fetch|eval|Function|WebSocket)\s*\(|process\.(?:env|getBuiltinModule|binding)/)
+  const config = JSON.parse(readFileSync('codex/.mcp.json','utf8'))
+  assert.deepEqual(Object.keys(config.mcpServers),['research_os'])
+  assert.equal(config.mcpServers.research_os.command,'node')
+  assert.deepEqual(config.mcpServers.research_os.args,['./runtime/ros.mjs','--mcp'])
+})
 
 const STAGES = ['frame', 'prove', 'present']
 /** Skills armed with the maintenance authority instead of a stage one. */

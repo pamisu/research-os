@@ -167,13 +167,22 @@ test('Codex asks only for human decisions and ignores stale or invalid replies',
   const accept = (id,content)=>send({id,result:{action:'accept',content}})
   const initial = read(root,'plan.md')
   request(11,'tools/list',{})
-  const decision=(await receive()).result.tools.find(t=>t.name==='research_decide')
+  const tools=(await receive()).result.tools
+  assert.deepEqual(tools.map(t=>t.name).sort(),['research_decide','research_submit'])
+  const decision=tools.find(t=>t.name==='research_decide')
   assert.deepEqual(Object.keys(decision.inputSchema.properties),['directory'])
   assert.equal(decision.inputSchema.additionalProperties,false)
   decide(12,{interface:'windows'})
   assert.equal((await receive()).result.isError,true)
   decide(2,{choice:'推进阶段'})
   assert.equal((await receive()).result.isError,true)
+  const beforeLedger=existsSync(join(root,'ledger/events.jsonl'))?read(root,'ledger/events.jsonl'):null
+  decide(13)
+  const probe=await receive()
+  assert.equal(probe.params.requestedSchema.properties.choice.enum[0],'仅检查会话表单')
+  accept(probe.id,{choice:'仅检查会话表单'})
+  assert.match((await receive()).result.content[0].text,/未提交决定/)
+  assert.equal(existsSync(join(root,'ledger/events.jsonl'))?read(root,'ledger/events.jsonl'):null,beforeLedger)
   decide(3)
   const prompt=await receive()
   assert.equal(prompt.method,'elicitation/create')
@@ -190,7 +199,7 @@ test('Codex asks only for human decisions and ignores stale or invalid replies',
   assert.equal(load(read(root,'project.yaml')).stage,'frame')
   for (const [id,packet,why] of [
     [5,{error:{code:-32603,message:'private details'}},/MCP -32603/],
-    [6,{result:{action:'decline'}},/decline/],
+    [6,{result:{action:'decline'}},/decline.*on-request/],
     [7,{result:{action:'accept',content:{confirm:true}}},/有效答复/],
   ]) {
     decide(id)

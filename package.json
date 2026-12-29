@@ -1,6 +1,6 @@
 {
   "name": "research-os",
-  "version": "0.0.7",
+  "version": "0.0.8",
   "private": true,
   "description": "A DeepSeek Harness plugin for a fixed research workflow: three stages, a file contract, and a read-only workbench.",
   "license": "MIT",
@@ -50,6 +50,7 @@
     "eval": "node scripts/skill-eval.mjs",
     "audit": "node scripts/audit-demo.mjs",
     "accept": "node scripts/acceptance-v5.mjs",
+    "accept-codex-form": "node scripts/verify-codex-form.mjs",
     "accept-stages": "node scripts/acceptance-iris.mjs",
     "facts": "node scripts/facts.mjs",
     "align": "node scripts/check-alignment.mjs",

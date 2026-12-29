@@ -1638,7 +1638,7 @@ projects:
 
 | 层 | 命令 | 规模 | 证明什么 |
 |---|---|---|---|
-| 单元测试 | `pnpm test` | 324 条，28 个文件 | 内核、工具、命令、界面投影的行为 |
+| 单元测试 | `pnpm test` | 325 条，28 个文件 | 内核、工具、命令、界面投影的行为 |
 | 技能 eval | `node scripts/skill-eval.mjs` | 57 条检查 | 技能清单合法、技能行为可复现、反例被拒 |
 | 审计演示 | `node scripts/audit-demo.mjs` | 7 类缺陷 | 每条规则真的会报，修好后回到 0 error |
 | 验收 v5 | `node scripts/acceptance-v5.mjs` | 10 步 | 单入口写通道、命令、视图态 |
@@ -1674,7 +1674,7 @@ projects:
 | `surface.test.mjs` | 7 | 受控面分类 |
 | `gate-adversarial.test.mjs` | 6 | 对抗性路径：符号链接、`..`、元数据 |
 | `dashboard.test.mjs` | 6 | 投影字段 |
-| `permission-model.test.mjs` | 5 | I1–I7 里便宜的那几条 |
+| `permission-model.test.mjs` | 6 | I1–I7 里便宜的那几条 |
 | `skills-count.test.mjs` | 6 | 技能数量上限与目录形状 |
 | `absorbed.test.mjs` | 4 | 吸收来的能力 |
 | `state-cache.test.mjs` | 4 | 投影缓存与 revision |
@@ -1974,8 +1974,8 @@ projects:
 | 文件 | 行数 | 职责 |
 |---|---|---|
 | `src/index.ts` | 1,918 | 插件装配：设置解析、技能目录、提示段、命令包装、门禁钩子、permit 钩子、11 条路由、12 个工具 |
-| `src/codex/host.ts` | 186 | 按目录定位项目，复用研究命令和工具 |
-| `src/codex/confirmation.ts` | 139 | Codex 会话内提交、取消和研究者决定 |
+| `src/codex/host.ts` | 191 | 按目录定位项目，复用研究命令和工具 |
+| `src/codex/confirmation.ts` | 147 | Codex 会话内提交、取消和研究者决定 |
 | `src/codex/ros.ts` | 17 | 启动会话工具或只读查询 |
 | `src/codex/reader.ts` | 536 | 读取项目、实验与文献 |
 | `src/codex/scope.ts` | 14 | 区分科研目录与插件目录 |
@@ -2083,11 +2083,11 @@ projects:
 | 文件 | 条数 | 覆盖 |
 |---|---|---|
 | `test/client-cards.test.mjs` | 118 | 工作台卡片 |
-| `test/codex-host.test.mjs` | 298 | 会话确认与正式操作 |
+| `test/codex-host.test.mjs` | 307 | 会话确认与正式操作 |
 | `test/codex-reader.test.mjs` | 241 | 项目只读查询 |
 | `test/codex-work.test.mjs` | 204 | 讨论、交接与项目连接 |
 | `test/contract-join.test.mjs` | 85 | 合同关联 |
-| `test/permission-model.test.mjs` | 90 | 权限模型 |
+| `test/permission-model.test.mjs` | 103 | 权限模型 |
 | `test/plan-amend.test.mjs` | 153 | 方案修订 |
 | `test/publications.test.mjs` | 57 | 发表记录检索 |
 | `test/audit.test.mjs` | 1,537 | 审计规则 |

@@ -1,6 +1,6 @@
 {
   "name": "research-os",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "mcpServers": "./.mcp.json",
   "description": "新建和迁移科研项目，查新、改进方法、执行实验、写作和交接。",
   "skills": "./skills/",

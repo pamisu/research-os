@@ -19,7 +19,9 @@ Codex 正式操作由会话内的 `research_submit` 和 `research_decide` 接收
 两端共用 `registerCommands` 与 `registerResearchTools`。命令行只提供查询和草稿操作。
 框架开发和科研分开进行。开发时用临时项目验证，不改真实研究材料。科研会话只使用插件，遇到插件故障保留进度并报告，修复留在本仓库的开发会话。
 
-## 五条硬规则
+## 硬规则
+
+**运行边界是 Harness 与当前会话。** 插件仅在宿主内接收正式操作和研究者决定。不得增加独立应用、系统弹窗、外部服务、文件轮询或会话外的确认通道，不读会话日志取代本人输入，不更改宿主权限。实验、编译和只读查询沿用各自工具，不得借此代收决定。修改交互时用临时项目运行 `pnpm run accept-codex-form`，验证真实宿主的送达、拒绝、取消和入账。
 
 1. **合同文件不能手改。** `plan.md`、`claims/`、`experiments/`、`evidence/`、`paper/` 这些只在
    被 `/ros-*` 武装的那一轮里，经 `research_write_artifact` 落盘；写之前过白名单、前置、schema、

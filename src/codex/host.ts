@@ -131,7 +131,12 @@ export async function runHost(directory:string, action:string, input:string, ask
     checkPath('project.yaml')
     checkPath('rulings/rulings.yaml')
     const title = '项目 '+t.entry.id+' · '+({frame:'立题',prove:'实证',present:'成稿'})[await readStage(root)]+'\n'+root
-    const line = (await ask(title)).trim()
+    const answer = await ask(title)
+    if (answer === null) {
+      emit('会话表单已送达并收到本人回复。未提交决定，未修改项目。')
+      return
+    }
+    const line = answer.trim()
     if (!/^\/ros-(?:pass|(?:back|rule) [^\r\n]+)$/.test(line)) throw Error('未收到有效决定。未修改项目。')
     await check()
     return command(line)

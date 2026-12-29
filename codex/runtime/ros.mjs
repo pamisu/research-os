@@ -15931,11 +15931,16 @@ async function runHost(directory, action, input, ask, emit, signal) {
 		if (input) throw Error("阶段与裁决只能由本人在会话里输入。");
 		checkPath("project.yaml");
 		checkPath("rulings/rulings.yaml");
-		const line = (await ask("项目 " + t.entry.id + " · " + {
+		const answer = await ask("项目 " + t.entry.id + " · " + {
 			frame: "立题",
 			prove: "实证",
 			present: "成稿"
-		}[await readStage(root)] + "\n" + root)).trim();
+		}[await readStage(root)] + "\n" + root);
+		if (answer === null) {
+			emit("会话表单已送达并收到本人回复。未提交决定，未修改项目。");
+			return;
+		}
+		const line = answer.trim();
 		if (!/^\/ros-(?:pass|(?:back|rule) [^\r\n]+)$/.test(line)) throw Error("未收到有效决定。未修改项目。");
 		await check();
 		return command(line);
@@ -16043,7 +16048,7 @@ const tools = [{
 	}
 }, {
 	name: "research_decide",
-	description: "只在研究者要推进、回退、记录或撤回裁决时使用。由本人在会话中输入决定。",
+	description: "研究者明确要求检查表单、推进、回退、记录或撤回裁决时使用。只能由本人在会话表单中选择。未收到决定时停止，不自动重试。",
 	inputSchema: {
 		type: "object",
 		additionalProperties: false,
@@ -16075,12 +16080,13 @@ async function serve() {
 	let pending;
 	const ask = async (message) => {
 		controller.signal.throwIfAborted();
-		if (!forms) throw Error("当前会话不支持研究者决定表单。未修改项目。");
+		if (!forms) throw Error("当前会话不支持研究者决定表单。未修改项目。请在支持 MCP 表单的 Codex 主会话中操作，或由本人使用 DSH 会话命令。");
 		const properties = {
 			choice: {
 				type: "string",
 				title: "你的决定",
 				enum: [
+					"仅检查会话表单",
 					"推进阶段",
 					"回退阶段",
 					"记录裁决",
@@ -16126,13 +16132,18 @@ async function serve() {
 			throw Error("研究者决定表单请求失败（MCP" + (typeof code === "number" ? " " + code : "") + "）" + timing + "。未修改项目。");
 		}
 		const answer = reply.result;
-		if (answer?.action === "cancel" || answer?.action === "decline") throw Error("会话返回" + answer.action + timing + "，未收到研究者决定。未修改项目。");
+		if (answer?.action === "cancel") throw Error("会话返回 cancel" + timing + "，本次操作已停止。未修改项目。");
+		if (answer?.action === "decline") throw Error("会话返回 decline" + timing + "，未收到研究者决定。未修改项目。此回执无法区分本人拒绝与宿主自动拒绝。若未见表单，请在 Codex 主会话选择按需审批（on-request）并允许 MCP 表单。等待本人明确要求后再发起。也可由本人在 DSH 会话中操作。");
 		if (answer?.action !== "accept" || typeof answer.content?.choice !== "string") throw Error("研究者决定表单没有返回有效答复。未修改项目。");
 		const content = answer.content;
 		const note = typeof content?.note === "string" ? content.note.trim() : "";
 		const ruling = typeof content?.ruling_id === "string" ? content.ruling_id.trim() : "";
 		if (ruling && content?.choice !== "撤回裁决") throw Error("填写裁决编号时请选择撤回裁决。未修改项目。");
-		if (content?.choice === "推进阶段") return "/ros-pass";
+		if (content.choice === "仅检查会话表单") return null;
+		if (content.choice === "推进阶段") {
+			if (note) throw Error("推进阶段无需填写理由。请核对操作。未修改项目。");
+			return "/ros-pass";
+		}
 		if (!note || /[\r\n]/.test(note)) throw Error("请用一行写下理由或裁决原话。未修改项目。");
 		if (content?.choice === "回退阶段") return "/ros-back " + note;
 		if (ruling) {
@@ -16205,7 +16216,7 @@ async function serve() {
 				capabilities: { tools: {} },
 				serverInfo: {
 					name: "research_os",
-					version: "0.4.2"
+					version: "0.4.3"
 				}
 			});
 		} else if (method === "ping") reply(id, {});
