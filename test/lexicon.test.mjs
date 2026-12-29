@@ -150,6 +150,8 @@ test('a survey without a glossary is reported, and one with a decorative glossar
     assert.ok(unused !== undefined)
     assert.match(unused.message, /基线/)
     assert.doesNotMatch(unused.message, /威胁模型/)
+    await writeFile(join(root,'other/assets/glossary.md'),GLOSSARY.replace('最简做法 |','最简做法 | 历史 |'))
+    assert.ok(!(await audit(root,'frame')).warnings.some(i=>i.code==='vocab.term.unused'))
   } finally {
     await rm(ws, { recursive: true, force: true })
   }

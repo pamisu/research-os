@@ -1,6 +1,7 @@
 import { createInterface } from 'node:readline'
 import { isAbsolute } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { windowsDecision } from './windows-decision.js'
 import { runHost } from './host.js'
 
 export type AskDecision = (message:string)=>Promise<string>
@@ -22,8 +23,8 @@ const tools = [
   },
   {
     name:'research_decide',
-    description:'只在研究者要推进、回退、记录或撤回裁决时使用。由本人在会话中输入决定。',
-    inputSchema:{type:'object',additionalProperties:false,required:['directory'],properties:{directory}},
+    description:'只在研究者要推进、回退、记录或撤回裁决时使用。由本人填写决定。只有研究者明确要求 Windows 窗口时才传 interface=windows。',
+    inputSchema:{type:'object',additionalProperties:false,required:['directory'],properties:{directory,interface:{type:'string',enum:['form','windows']}}},
   },
 ]
 
@@ -64,7 +65,9 @@ export async function serve() {
       throw Error('会话返回'+answer.action+timing+'，未收到研究者决定。未修改项目。')
     if (answer?.action!=='accept' || typeof answer.content?.choice!=='string')
       throw Error('研究者决定表单没有返回有效答复。未修改项目。')
-    const content = answer.content
+    return decisionLine(answer.content)
+  }
+  function decisionLine(content:Record<string,unknown>) {
     const note = typeof content?.note==='string' ? content.note.trim() : ''
     const ruling = typeof content?.ruling_id==='string' ? content.ruling_id.trim() : ''
     if (ruling && content?.choice!=='撤回裁决') throw Error('填写裁决编号时请选择撤回裁决。未修改项目。')
@@ -89,8 +92,13 @@ export async function serve() {
           Object.keys(args).some(key=>!Object.hasOwn(tool.inputSchema.properties,key)))
         throw Error('请使用项目绝对目录。阶段与裁决只能由本人在会话里输入。')
       const decision=tool.name==='research_decide'
+      if (decision && args.interface!==undefined && args.interface!=='form' && args.interface!=='windows')
+        throw Error('请选择会话表单或 Windows 窗口。未修改项目。')
+      const prompt:AskDecision = args.interface==='windows'
+        ? async title=>decisionLine(await windowsDecision(title,controller.signal))
+        : ask
       const input=decision?'':JSON.stringify({command:args.command,calls:args.calls})
-      await runHost(args.directory,decision?'human':'submit',input,ask,text=>out.push(text),controller.signal)
+      await runHost(args.directory,decision?'human':'submit',input,prompt,text=>out.push(text),controller.signal)
       reply(id,{content:[{type:'text',text:out.join('\n')}]})
     } catch(e) {
       out.push(e instanceof Error?e.message:String(e))
@@ -120,7 +128,7 @@ export async function serve() {
     if (method==='initialize') {
       const cap=(params?.capabilities as {elicitation?:{form?:object}})?.elicitation
       forms=cap?.form ? 'form' : cap && Object.keys(cap).length===0 ? 'legacy' : false
-      reply(id,{protocolVersion:params?.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'research_os',version:'0.4.0'}})
+      reply(id,{protocolVersion:params?.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'research_os',version:'0.4.1'}})
     } else if (method==='ping') reply(id,{})
     else if (method==='resources/list') reply(id,{resources:[]})
     else if (method==='resources/templates/list') reply(id,{resourceTemplates:[]})

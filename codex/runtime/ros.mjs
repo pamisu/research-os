@@ -3126,6 +3126,7 @@ function parseGlossary(text) {
 			term,
 			definition,
 			scope,
+			.../^(历史|historical)$/i.test(scopeCell ?? "") ? { historical: true } : {},
 			...source === "" ? {} : { source }
 		});
 	}
@@ -8330,6 +8331,7 @@ async function readVerdict(root, id) {
 		evidence: Array.isArray(front.data.attribution_evidence) ? front.data.attribution_evidence.filter((item) => typeof item === "string" && item.trim() !== "") : [],
 		negative,
 		nextChange,
+		nextDetail: typeof front.data.next_detail === "string" ? front.data.next_detail.trim() : "",
 		positiveSignal
 	};
 }
@@ -8558,8 +8560,8 @@ async function auditProject(root, input) {
 		const text = await readText$2(root, file);
 		if (text !== null) usedText += `${text}\n`;
 	}
-	const unusedWords = glossary.map((entry) => entry.term).filter((term) => usedText !== "" && !usedText.includes(term));
-	if (usedText !== "" && glossary.length > 0 && unusedWords.length > 0) warnings.push(makeIssue("vocab.term.unused", "warning", `用词表里有 ${String(unusedWords.length)} 个词在调研正文里一次都没出现：${unusedWords.slice(0, 6).join("、")}`, [GLOSSARY_PATH], "vocabulary", "表里的词是拿来用的；一次都没用到，说明它要么该删，要么正文里那个概念用了别的叫法"));
+	const unusedWords = glossary.filter((entry) => !entry.historical).map((entry) => entry.term).filter((term) => usedText !== "" && !usedText.includes(term));
+	if (usedText !== "" && glossary.length > 0 && unusedWords.length > 0) warnings.push(makeIssue("vocab.term.unused", "warning", `用词表里有 ${String(unusedWords.length)} 个词在调研正文里一次都没出现：${unusedWords.slice(0, 6).join("、")}`, [GLOSSARY_PATH], "vocabulary", "请核对正文用词。仅供复核旧实验的术语可在范围列标为历史。"));
 	const events = await readEvents(root, 4e3);
 	checked.push("handoff");
 	const handoffRead = await readHandoff(root);
@@ -8613,9 +8615,11 @@ async function auditProject(root, input) {
 		"AGENTS.md",
 		"CLAUDE.md"
 	]);
+	if (asArray((await readYaml$1(root, "other/index.yaml"))?.entries).filter(isRecord$2).some((entry) => asArray(entry.sources).includes("route-card.md"))) allowedRootDocs.add("route-card.md");
 	const strayDocs = rootEntries.filter((entry) => entry.isFile() && entry.name.endsWith(".md") && !allowedRootDocs.has(entry.name)).map((entry) => entry.name);
 	if (strayDocs.length > 0) warnings.push(makeIssue("structure.stray_doc", "warning", `项目根有多余 Markdown：${strayDocs.join("、")}`, strayDocs, "structure", "合并进 plan.md 或 other/index.yaml，或删除；活动文档只有 plan.md 与 other 清单"));
-	const claims = asArray((await readYaml$1(root, "claims/claims.yaml"))?.claims).filter(isRecord$2);
+	const claimsFile = await readYaml$1(root, "claims/claims.yaml");
+	const claims = asArray(claimsFile?.claims).filter(isRecord$2);
 	counts.claims = claims.length;
 	counts.supported = claims.filter((claim) => claim.status === "supported").length;
 	if (atLeast("idea") && claims.length > 0) {
@@ -8661,7 +8665,8 @@ async function auditProject(root, input) {
 					}
 					if (input.plan.version !== null && based !== null && based < input.plan.version) staleSupport.push(`${artifact}（v${String(based)}→v${String(input.plan.version)}）`);
 				}
-				if (staleSupport.length > 0 && status === "supported") warnings.push(makeIssue("claim.support.stale", "warning", `claim ${id} 的支撑基于旧版方案：${staleSupport.join("、")}；证据保留它产生时的版本是正常的，主张本身要按当前方案重新声明；引用时写明数字来自哪一版实验`, ["claims/claims.yaml", ...staleSupport.map((item) => item.split("（")[0] ?? item)], `claim:${id}`, "把 claims.yaml 的 based_on_plan 更新到当前版本（内容没变就只改这一行），或者把 status 改成 contested（重做中）；实验与冻结表不用因为版本变了就重跑或清退"));
+				const scopedHistory = claimsFile?.based_on_plan === input.plan.version && typeof claim.scope === "string" && claim.scope.trim() !== "";
+				if (staleSupport.length > 0 && status === "supported" && !scopedHistory) warnings.push(makeIssue("claim.support.stale", "warning", `claim ${id} 的支撑基于旧版方案：${staleSupport.join("、")}；证据保留它产生时的版本是正常的，主张本身要按当前方案重新声明；引用时写明数字来自哪一版实验`, ["claims/claims.yaml", ...staleSupport.map((item) => item.split("（")[0] ?? item)], `claim:${id}`, "核对旧实验适用的条件，明确 scope 后再按当前方案重签主张。仍需重做时标为 contested。"));
 				if (status === "contested" && input.stage === "present") errors.push(makeIssue("claim.contested", "error", `claim ${id} 是 contested：它的支撑在被重做，带着这条主张进成稿就是把没定的结论写进论文`, ["claims/claims.yaml"], `claim:${id}`, "重做完把 status 定成 supported/refuted，或写清为什么这条主张不进这一版论文"));
 			}
 			const claimText = typeof claim.text === "string" ? claim.text : "";
@@ -8726,7 +8731,12 @@ async function auditProject(root, input) {
 				const needsBaseline = kind !== "collection" && kind !== "feasibility" && (results.negative !== true || kind === "comparison" || kind === "ablation");
 				if (!twinned.length && !paired && needsBaseline) warnings.push(makeIssue("results.baseline.missing", "warning", `实验 ${id} 缺少可核对的成对基线`, [`experiments/${id}/results.json`], `results:${id}`, "请提供成对指标，或用 comparisons 指明方法、基线和共同指标。"));
 			}
-			if (verdict !== null && verdict.positiveSignal !== null && verdict.nextChange !== "minimal_reproduction") warnings.push(makeIssue("verdict.positive_signal.unfollowed", "warning", `实验 ${id} 报了局部正例，但 next_change=${verdict.nextChange || "未写"}，不是 minimal_reproduction`, [`experiments/${id}/verdict.md`], `verdict:${id}`, "先花不超过一周把正例做成最小可复现证据，再判断是否放弃"));
+			if (verdict !== null && verdict.positiveSignal !== null && verdict.nextChange !== "minimal_reproduction" && !([
+				"config",
+				"implementation",
+				"scoring",
+				"stop"
+			].includes(verdict.nextChange) && verdict.nextDetail && verdict.evidence.length)) warnings.push(makeIssue("verdict.positive_signal.unfollowed", "warning", `实验 ${id} 报了局部正例，但 next_change=${verdict.nextChange || "未写"}，不是 minimal_reproduction`, [`experiments/${id}/verdict.md`], `verdict:${id}`, "写出最小复现步骤。若先核查配置、实现、评分或决定停止，写明依据和 next_detail。"));
 			if (results !== null && typeof results.experiment === "string" && results.experiment !== id) errors.push(makeIssue("experiment.id.mismatch", "error", `results.json 的 experiment=${results.experiment} 与目录 ${id} 不一致`, [`experiments/${id}/results.json`], `experiment:${id}`, `把 results.json 的 experiment 改成 ${id}`));
 			if (verdict !== null && verdict.experiment !== id) errors.push(makeIssue("experiment.id.mismatch", "error", `verdict.md 的 experiment=${verdict.experiment} 与目录 ${id} 不一致`, [`experiments/${id}/verdict.md`], `experiment:${id}`, `把 verdict.md 的 experiment 改成 ${id}`));
 			if (results !== null && verdict === null) warnings.push(makeIssue("experiment.verdict.missing", "warning", `实验 ${id} 有 results.json，但还没有 verdict.md`, [`experiments/${id}/verdict.md`], `experiment:${id}`, `让 ros-prove 写判决，不要只留结果`));
@@ -9133,14 +9143,19 @@ async function auditProject(root, input) {
 			report(makeIssue("frozen.missing", "warning", "experiments/ 下有结果，但没有 evidence/frozen.yaml：可引用的数字没有冻结", [frozenPath], "frozen", "把每个要引用的数字记进冻结表：value/unit/source/run/seed/based_on_plan；冻结后不许改数，改了就是新版本"));
 		}
 	} else {
+		const map = atLeast("writing") ? await readYaml$1(root, "paper/claims-map.yaml") : null;
+		const cited = new Set(asArray(map?.claims).filter(isRecord$2).flatMap((row) => asArray(row.numbers)).map((name) => String(name).trim().toLowerCase()));
 		const frozenVersions = [];
-		if (typeof frozenRaw.based_on_plan === "number") frozenVersions.push(frozenRaw.based_on_plan);
-		for (const row of asArray(frozenRaw.numbers).filter(isRecord$2)) if (typeof row.based_on_plan === "number") frozenVersions.push(row.based_on_plan);
+		for (const row of asArray(frozenRaw.numbers).filter(isRecord$2)) {
+			if (!cited.has(String(row.name ?? "").trim().toLowerCase())) continue;
+			const version = row.based_on_plan ?? frozenRaw.based_on_plan;
+			if (typeof version === "number") frozenVersions.push(version);
+		}
 		if (frozenVersions.length > 0 && input.plan.version !== null) {
 			const oldest = Math.min(...frozenVersions);
 			if (oldest < input.plan.version) {
 				checked.push("frozen");
-				report(makeIssue("frozen.stale", "warning", `冻结表基于方案 v${String(oldest)}，当前已是 v${String(input.plan.version)}：表里的数字来自旧方案`, [frozenPath, "plan.md"], "frozen", "旧数字保留，引用前写清它基于哪一版；数字仍成立就不用因为版本变了重跑或清退"));
+				report(makeIssue("frozen.stale", "warning", `论文引用的冻结数字基于方案 v${String(oldest)}，当前已是 v${String(input.plan.version)}：表里的数字来自旧方案`, [frozenPath, "plan.md"], "frozen", "旧数字保留，引用前写清它基于哪一版；数字仍成立就不用因为版本变了重跑或清退"));
 			}
 		}
 		const retiredNumbers = /* @__PURE__ */ new Map();
@@ -9152,7 +9167,6 @@ async function auditProject(root, input) {
 		}
 		if (retiredNumbers.size > 0) {
 			checked.push("frozen.retired");
-			const map = atLeast("writing") ? await readYaml$1(root, "paper/claims-map.yaml") : null;
 			for (const row of asArray(map?.claims).filter(isRecord$2)) {
 				const claimId = typeof row.claim === "string" ? row.claim : "(未命名)";
 				for (const raw of asArray(row.numbers)) {
@@ -9240,16 +9254,16 @@ async function auditProject(root, input) {
 		if (group === "" || group === "ruling" || group === "lesson" || group === "style") continue;
 		checkGroups.add(group);
 	}
-	const ruleRefs = input.rulings.rulings.filter((ruling) => isActiveRuling(ruling)).map((ruling) => ruling.checkRef).filter((ref) => ref !== "");
+	const liveRulings = input.rulings.rulings.filter((ruling) => isActiveRuling(ruling));
+	const ruleRefs = liveRulings.map((ruling) => ruling.checkRef).filter((ref) => ref !== "");
 	const droppedGroups = new Set(input.rulings.rulings.filter((ruling) => !isActiveRuling(ruling)).map((ruling) => ruling.checkRef.split(/[.:]/)[0] ?? "").filter((group) => group !== ""));
-	const orphans = [...checkGroups].filter((group) => !ruleRefs.some((ref) => ref.startsWith(group))).sort();
-	if (orphans.length > 0) {
+	const missingRefs = liveRulings.filter((r) => r.checkKind === "audit" && !r.checkRef);
+	if (missingRefs.length) {
 		checked.push("ruling.origin");
-		const retired = orphans.filter((group) => droppedGroups.has(group));
-		const invented = orphans.filter((group) => !droppedGroups.has(group));
-		if (invented.length > 0) report(makeIssue("rule.origin.unknown", "warning", `这些审计规则追不到任何裁决：${invented.join("、")}——追不到裁决的规则，就是模型自造的规范`, ["rulings/rulings.yaml"], "rule.origin", "要么在裁决账里给每组规则记一条 check: {kind: audit, ref: <组名>.<规则 id>}，要么删掉这组规则"));
-		if (retired.length > 0) report(makeIssue("rule.dropped.uncovered", "warning", `这些规则组的裁决已被撤回：${retired.join("、")}——规则还在跑，它防的事已经不会再发生`, ["rulings/rulings.yaml"], "rule.dropped", "把这几组规则删掉，或让一条现役裁决接管它们；撤回一条裁决的意义就是让规则集缩小"));
+		report(makeIssue("rule.origin.unknown", "warning", "以下裁决要求自动检查，但缺少 check.ref：" + missingRefs.map((r) => r.id).join("、"), ["rulings/rulings.yaml"], "rule.origin", "请研究者核对要引用的检查。框架内置检查无需另记裁决。"));
 	}
+	const retired = [...checkGroups].filter((group) => droppedGroups.has(group) && !ruleRefs.some((ref) => ref.split(/[.:]/)[0] === group)).sort();
+	if (retired.length > 0) report(makeIssue("rule.dropped.uncovered", "warning", "以下检查组关联的裁决已撤回或被取代：" + retired.join("、"), ["rulings/rulings.yaml"], "rule.dropped", "内置检查仍会执行。请确认当前研究没有继续沿用旧裁决。"));
 	if (planText !== null && atLeast("idea")) {
 		const explanationIds = new Set(asArray(planData.explanations).filter(isRecord$2).map((row) => typeof row.id === "string" ? row.id.trim() : "").filter((id) => id !== ""));
 		if (explanationIds.size > 0) {
@@ -15979,6 +15993,94 @@ async function runHost(directory, action, input, ask, emit, signal) {
 		disarm(id);
 	}
 }
+// lib/types/codex/windows-decision.js
+const dialog = String.raw`
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$form = New-Object Windows.Forms.Form
+$form.Text = 'Research OS · 研究者决定'
+$form.Width = 620
+$form.Height = 420
+$form.StartPosition = 'CenterScreen'
+$form.TopMost = $true
+$form.Font = New-Object Drawing.Font('Microsoft YaHei UI', 10)
+function Add-Control($type, $label, $x, $y, $w, $h) {
+  $control = New-Object ("Windows.Forms." + $type)
+  $control.SetBounds($x,$y,$w,$h)
+  $control.Text = $label
+  $form.Controls.Add($control)
+  return $control
+}
+$title = Add-Control TextBox $env:ROS_DECISION_TITLE 16 12 568 72
+$title.Multiline = $true
+$title.Height = 72
+$title.ReadOnly = $true
+$title.ScrollBars = 'Vertical'
+$title.Text = $env:ROS_DECISION_TITLE.Replace([string][char]10,[Environment]::NewLine)
+$null = Add-Control Label '请选择操作' 16 98 240 26
+$choice = Add-Control ComboBox '' 16 126 252 32
+$choice.DropDownStyle = 'DropDownList'
+$choice.Items.AddRange([object[]]@('推进阶段','回退阶段','记录裁决','撤回裁决'))
+$choice.SelectedIndex = -1
+$null = Add-Control Label '裁决编号（仅撤回时填写）' 292 98 290 26
+$id = Add-Control TextBox '' 292 126 292 32
+$id.Enabled = $false
+$null = Add-Control Label '理由或裁决原话（推进阶段可留空）' 16 176 560 26
+$note = Add-Control TextBox '' 16 204 568 32
+$hint = Add-Control Label '回退只记录理由。长期约束请另记裁决。' 16 253 568 50
+$submit = Add-Control Button '提交决定' 334 318 122 38
+$submit.Enabled = $false
+$cancel = Add-Control Button '取消' 468 318 116 38
+$cancel.DialogResult = 'Cancel'
+$form.CancelButton = $cancel
+$choice.add_SelectedIndexChanged({
+  $id.Enabled = $choice.SelectedIndex -eq 3
+  $id.Clear()
+  $note.Clear()
+  $submit.Enabled = $choice.SelectedIndex -ge 0
+})
+$submit.add_Click({
+  if ($id.Enabled -and $id.Text.Trim() -notmatch '^r-[0-9]{1,6}$') {
+    $hint.Text = '请填写要撤回的裁决编号，例如 r-003。'
+  } elseif ($choice.SelectedIndex -gt 0 -and !$note.Text.Trim()) {
+    $hint.Text = '请填写理由或裁决原话。'
+  } elseif ($id.Enabled -and $note.Text.Trim().Length -lt 4) {
+    $hint.Text = '请写明撤回原因，至少四个字。'
+  } else {
+    $form.DialogResult = 'OK'
+  }
+})
+try {
+  if ($form.ShowDialog() -eq 'OK') {
+    @{choice=$choice.SelectedItem; ruling_id=$id.Text; note=$note.Text} | ConvertTo-Json -Compress
+  }
+} finally { $form.Dispose() }
+`;
+async function windowsDecision(title, signal) {
+	if (process.platform !== "win32" || !process.env.SystemRoot) throw Error("Windows 窗口只适用于本机 Windows 会话。未修改项目。");
+	const exe = join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+	const args = [
+		"-NoProfile",
+		"-NonInteractive",
+		"-STA",
+		"-EncodedCommand",
+		Buffer.from(dialog, "utf16le").toString("base64")
+	];
+	const { stdout } = await promisify(execFile)(exe, args, {
+		signal,
+		windowsHide: true,
+		env: {
+			...process.env,
+			ROS_DECISION_TITLE: title
+		}
+	}).catch(() => {
+		throw Error("研究者窗口未能完成操作。未修改项目。");
+	});
+	signal.throwIfAborted();
+	if (!stdout.trim()) throw Error("窗口已关闭，未提交决定。未修改项目。");
+	return JSON.parse(stdout);
+}
 // lib/types/codex/confirmation.js
 const directory = {
 	type: "string",
@@ -16029,12 +16131,18 @@ const tools = [{
 	}
 }, {
 	name: "research_decide",
-	description: "只在研究者要推进、回退、记录或撤回裁决时使用。由本人在会话中输入决定。",
+	description: "只在研究者要推进、回退、记录或撤回裁决时使用。由本人填写决定。只有研究者明确要求 Windows 窗口时才传 interface=windows。",
 	inputSchema: {
 		type: "object",
 		additionalProperties: false,
 		required: ["directory"],
-		properties: { directory }
+		properties: {
+			directory,
+			interface: {
+				type: "string",
+				enum: ["form", "windows"]
+			}
+		}
 	}
 }];
 /** Codex handles authorization for submissions. Only a live reply to the
@@ -16114,7 +16222,9 @@ async function serve() {
 		const answer = reply.result;
 		if (answer?.action === "cancel" || answer?.action === "decline") throw Error("会话返回" + answer.action + timing + "，未收到研究者决定。未修改项目。");
 		if (answer?.action !== "accept" || typeof answer.content?.choice !== "string") throw Error("研究者决定表单没有返回有效答复。未修改项目。");
-		const content = answer.content;
+		return decisionLine(answer.content);
+	};
+	function decisionLine(content) {
 		const note = typeof content?.note === "string" ? content.note.trim() : "";
 		const ruling = typeof content?.ruling_id === "string" ? content.ruling_id.trim() : "";
 		if (ruling && content?.choice !== "撤回裁决") throw Error("填写裁决编号时请选择撤回裁决。未修改项目。");
@@ -16128,7 +16238,7 @@ async function serve() {
 		if (content?.choice === "撤回裁决" && /^r-\d{1,6}\s+.+$/i.test(note)) return "/ros-rule drop " + note;
 		if (content?.choice === "记录裁决" && !/^drop\s+/i.test(note)) return "/ros-rule " + note;
 		throw Error("请核对操作和裁决编号。未修改项目。");
-	};
+	}
 	async function invoke(id, params) {
 		const out = [];
 		try {
@@ -16136,11 +16246,13 @@ async function serve() {
 			const args = params.arguments;
 			if (!tool || !args || typeof args.directory !== "string" || !isAbsolute(args.directory) || Object.keys(args).some((key) => !Object.hasOwn(tool.inputSchema.properties, key))) throw Error("请使用项目绝对目录。阶段与裁决只能由本人在会话里输入。");
 			const decision = tool.name === "research_decide";
+			if (decision && args.interface !== void 0 && args.interface !== "form" && args.interface !== "windows") throw Error("请选择会话表单或 Windows 窗口。未修改项目。");
+			const prompt = args.interface === "windows" ? async (title) => decisionLine(await windowsDecision(title, controller.signal)) : ask;
 			const input = decision ? "" : JSON.stringify({
 				command: args.command,
 				calls: args.calls
 			});
-			await runHost(args.directory, decision ? "human" : "submit", input, ask, (text) => out.push(text), controller.signal);
+			await runHost(args.directory, decision ? "human" : "submit", input, prompt, (text) => out.push(text), controller.signal);
 			reply(id, { content: [{
 				type: "text",
 				text: out.join("\n")
@@ -16191,7 +16303,7 @@ async function serve() {
 				capabilities: { tools: {} },
 				serverInfo: {
 					name: "research_os",
-					version: "0.4.0"
+					version: "0.4.1"
 				}
 			});
 		} else if (method === "ping") reply(id, {});

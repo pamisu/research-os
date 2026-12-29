@@ -706,25 +706,16 @@ test('a ruling with an empty rule or an empty quote is an error', async () => {
   }
 })
 
-test('a machine check that traces to no ruling is reported, and a ruling clears its group', async () => {
+test('built-in checks need no ruling, but an audit ruling must name its check', async () => {
   const { ws, root } = await project()
   try {
-    // A survey makes the vocabulary check run, so its group has to be traceable.
     await writeFile(join(root, 'literature/survey.md'), '---\nproblem: p\nbaselines: [a]\nmetrics: [m]\nunexplained: [u]\n---\n正文。\n')
     await mkdir(join(root, 'rulings'), { recursive: true })
     await writeFile(join(root, 'rulings/rulings.yaml'), RULINGS.replace('ref: vocabulary', 'ref: claim.evidence'))
-    const unreachable = await audit(root, 'frame')
-    const issue = unreachable.warnings.find((item) => item.code === 'rule.origin.unknown')
-    assert.ok(issue !== undefined, codes(unreachable.warnings).join(','))
-    assert.match(issue.message, /vocabulary/)
-    assert.doesNotMatch(issue.message, /claim/)
-
-    // Point the same ruling's check at the vocabulary rule: that group is now
-    // traceable, and the warning must stop naming it.
-    await writeFile(join(root, 'rulings/rulings.yaml'), RULINGS)
-    const traced = await audit(root, 'frame')
-    const after = traced.warnings.find((item) => item.code === 'rule.origin.unknown')
-    if (after !== undefined) assert.doesNotMatch(after.message, /vocabulary/)
+    assert.ok(!has((await audit(root,'frame')).warnings,'rule.origin.unknown'))
+    await writeFile(join(root,'rulings/rulings.yaml'),RULINGS.replace(', ref: vocabulary',''))
+    const issue = (await audit(root,'frame')).warnings.find(i => i.code === 'rule.origin.unknown')
+    assert.match(issue.message,/R-001/)
   } finally {
     await rm(ws, { recursive: true, force: true })
   }
@@ -1010,7 +1001,7 @@ test('the red team question moved to plan.md: no redteam field is an error', asy
 
 // ── 冻结表 ──────────────────────────────────────────────────────────────────
 
-test('results without a frozen table warn, and a table lagging the plan warns too', async () => {
+test('a missing frozen table warns, old numbers warn when cited in the paper', async () => {
   const { ws, root } = await project()
   try {
     await writeFile(join(root, 'plan.md'), planDoc())
@@ -1025,13 +1016,15 @@ test('results without a frozen table warn, and a table lagging the plan warns to
       'project: p',
       'based_on_plan: 1',
       'numbers:',
-      '  - {value: 0.12, unit: ratio, source: experiments/e1/results.json, run: e1, seed: 0, based_on_plan: 1}',
+      '  - {name: score, value: 0.12, unit: ratio, source: experiments/e1/results.json, run: e1, seed: 0, based_on_plan: 1}',
     ].join('\n'))
     const aligned = await audit(root, 'frame')
     assert.equal(has(aligned.warnings, 'frozen.stale'), false)
 
     await writeFile(join(root, 'plan.md'), planDoc({ version: 2 }))
-    const stale = await audit(root, 'frame')
+    assert.ok(!has((await audit(root,'frame')).warnings,'frozen.stale'))
+    await writeFile(join(root,'paper/claims-map.yaml'),'claims: [{claim: c1, numbers: [score]}]')
+    const stale = await audit(root, 'present')
     assert.ok(has(stale.warnings, 'frozen.stale'))
   } finally {
     await rm(ws, { recursive: true, force: true })
@@ -1455,6 +1448,9 @@ test('old-plan support is reported, a changed file is an error, contested still 
     const stale = await audit(root, 'prove')
     assert.ok(has(stale.warnings, 'claim.support.stale'), codes(stale.warnings).join(','))
     assert.equal(has(stale.errors, 'claim.support.stale'), false)
+    const file = join(root,'claims/claims.yaml')
+    await writeFile(file,'based_on_plan: 2\n'+await readFile(file,'utf8'))
+    assert.ok(!has((await audit(root,'prove')).warnings,'claim.support.stale'))
 
     // Contested is the honest status while it is recomputed, and it blocks 成稿.
     await writeFile(join(root, 'claims/claims.yaml'), claims('contested', [

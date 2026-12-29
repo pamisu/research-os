@@ -158,6 +158,7 @@ export interface GlossaryEntry {
    * is the point — the global table changes rarely, the project table often.
    */
   readonly scope: 'project' | 'field'
+  readonly historical?: boolean
   /**
    * Where the term actually appeared: a paper reference (arXiv 2609.28915 §3,
    * preferred — the harvest is grounded in what was read) or 全局词表 for a
@@ -187,7 +188,7 @@ export function parseGlossary(text: string): GlossaryEntry[] {
     if (/^-+$/.test(concept)) continue
     const scope = scopeCell !== undefined && /领域|field/i.test(scopeCell) ? 'field' : 'project'
     const source = cells[4] === undefined ? undefined : cells[4].trim()
-    entries.push({ concept: concept === '' ? '(待补)' : concept, term, definition, scope, ...(source === '' ? {} : { source }) })
+    entries.push({ concept: concept === '' ? '(待补)' : concept, term, definition, scope, ...(/^(历史|historical)$/i.test(scopeCell ?? '') ? { historical:true } : {}), ...(source === '' ? {} : { source }) })
   }
   return entries
 }
@@ -200,6 +201,7 @@ export function renderGlossary(entries: readonly GlossaryEntry[]): string {
   ]
   for (const entry of entries) {
     const marks = [
+      entry.historical ? '仅供复核旧材料' : '',
       entry.scope === 'field' ? '领域词，已提名进全局表' : '',
       entry.source === undefined ? '来源缺失' : entry.source,
     ].filter((part) => part !== '')

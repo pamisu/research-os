@@ -46,6 +46,7 @@ export interface GlossaryEntry {
      * is the point — the global table changes rarely, the project table often.
      */
     readonly scope: 'project' | 'field';
+    readonly historical?: boolean;
     /**
      * Where the term actually appeared: a paper reference (arXiv 2609.28915 §3,
      * preferred — the harvest is grounded in what was read) or 全局词表 for a

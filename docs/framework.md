@@ -635,7 +635,7 @@ id 自增 `R-001` 起步。`drop <id> <理由>` 给行加 `dropped:{at,reason}`�
    = 每段都带，`frame|prove|present` = 只在该段带；写成别的值按 `global` 处理，
    免得一条人写的规则因为拼写从简报里消失。
 2. **被审计要求落地。** 每条裁决要有 `check`（没有报 error `ruling.check.missing`），
-   `accident` 缺失是 warning。机器规则要能追回一条裁决（`rule.origin.unknown`），
+   `accident` 缺失是 warning。自动检查类裁决应写明 check.ref（`rule.origin.unknown`），
    撤回裁决后对应规则组失去出处（`rule.dropped.uncovered`）。
 3. **清停滞。** 同一段被回退 `STALL_LIMIT`（3）次后，`clears_stall: true` 是让人继续的
    唯一方式（`stage.ts` 的 `stalled`）。
@@ -1387,8 +1387,7 @@ pending 或未覆盖的会被 `review.response.pending`、`review.issue.unaddres
   证据保留产生它时的版本，只作溯源。
 - **账本线**：每次写入都记 `artifact.write`（内容哈希、卡哈希、风格版本），每次运行记
   `run.execute`，每次阶段动作记 `stage.advance`/`stage.back`。账本是过程事实，不是研究结论。
-- **裁决线**：人的一句话进 `rulings/`，随后每一段的规则都追它。追不到来源的规则会被
-  `rule.origin.unknown` 点名。
+- **裁决线**：人的一句话进 `rulings/`，自动检查类裁决通过 `check.ref` 指明复核方式。
 - **记忆线**：账本自动记下每一次写入与运行，`handoff.md` 记下账本里看不出来的判断与下一步；
   两者在开工简报里合成一份「上一轮做到哪」，新会话据此接着干（§11.7）。
 - **词表线**：`glossary.md` 定义这一段的用词，写作卡与回执反复引用它，审计抓引号里的未登记词。
@@ -1618,11 +1617,9 @@ projects:
 
 这三条规则不针对某个文件，针对「规则本身」：
 
-- `rule.origin.unknown`：这一轮跑过的每条机器检查都要追到一条裁决的 `check.ref` 前缀。
-  追不到的会被点名，因为追不到来源的规则就是模型自造的规范。`lesson` 与 `style` 组豁免：
-  教训的来源是放弃路线这个动作，文风是软性检查，不需要一条裁决当来源。
+- `rule.origin.unknown` 提醒研究者核对没有填写 `check.ref` 的自动检查类裁决。框架内置检查独立生效。
 - `rule.dropped.uncovered`：一条裁决被撤回（`dropped`）后，它原来管的规则组还在跑，
-  报这一条，提示删规则或让现役裁决接管。
+  提醒核对旧约束是否还在使用。
 - `artifact.hash.drift`：写通道记过 `sha256` 的文件，内容后来变了，报这一条。
   它区分不了「人手工改的」和「别的工具改的」，只负责指出改过。
 
@@ -1641,7 +1638,7 @@ projects:
 
 | 层 | 命令 | 规模 | 证明什么 |
 |---|---|---|---|
-| 单元测试 | `pnpm test` | 324 条，28 个文件 | 内核、工具、命令、界面投影的行为 |
+| 单元测试 | `pnpm test` | 325 条，28 个文件 | 内核、工具、命令、界面投影的行为 |
 | 技能 eval | `node scripts/skill-eval.mjs` | 57 条检查 | 技能清单合法、技能行为可复现、反例被拒 |
 | 审计演示 | `node scripts/audit-demo.mjs` | 7 类缺陷 | 每条规则真的会报，修好后回到 0 error |
 | 验收 v5 | `node scripts/acceptance-v5.mjs` | 10 步 | 单入口写通道、命令、视图态 |
@@ -1659,7 +1656,7 @@ projects:
 | 文件 | 条数 | 覆盖 |
 |---|---|---|
 | `audit.test.mjs` | 41 | 每条主要规则的正例与反例 |
-| `codex-host.test.mjs` | 10 | 会话授权、目录隔离、项目迁移、正式写入、执行和阶段检查 |
+| `codex-host.test.mjs` | 11 | 会话授权、目录隔离、项目迁移、正式写入、执行和阶段检查 |
 | `codex-reader.test.mjs` | 10 | 只读项目、历史交接、结果比较与论文索引 |
 | `codex-work.test.mjs` | 5 | 项目连接、跨会话记录、分组指标与原目录保护 |
 | `publications.test.mjs` | 3 | 会议和期刊查询、不同版本的标识与网络限制 |
@@ -1840,8 +1837,7 @@ projects:
 ### 19.1 加一条审计规则
 
 1. 在 `src/kernel/audit.ts` 找到对应主题的分段，加一段 `report(makeIssue(code, severity, …))`。
-2. `code` 用「组.子项」格式，组名决定它追哪条裁决；新组要在裁决账里有来源，
-   否则 `rule.origin.unknown` 会点名。
+2. `code` 用「组.子项」格式，组名用于归类和引用。
 3. severity 与数组必须一致：`error` 进 `errors`（挡门禁），`warning` 进 `warnings`。
 4. 在 `test/audit.test.mjs` 加正例与反例各一。
 5. 跑 `node scripts/facts.mjs`，规则数会变；文档里引用的数字不用手改。
@@ -1937,7 +1933,7 @@ projects:
 | 审计报 `run.hash_mismatch` 类错误 | 运行清单声明的输入输出哈希与磁盘不符 | 用 `research_run` 重跑，或先跑 `scripts/refresh-fixture-hashes.mjs`（仅 fixture） |
 | 审计报 `paper.length.over` | 正文词数超过 `paper/venue.yaml` 的 `body_words` | 删材料或移进附录；页数是硬约束，节占比只是参考 |
 | 审计报 `claims_map.section_missing` | claims-map 挂的节名正文里没有 | 按正文实际标题改 claims-map，或补上那一节（节名不必照卡） |
-| 审计报 `rule.origin.unknown` | 这一轮的机器规则追不到任何裁决 | 给每组规则记一条带 `check.ref` 的裁决，或删掉那组规则 |
+| 审计报 `rule.origin.unknown` | 自动检查类裁决没有指定检查 | 核对该裁决的 `check.ref` |
 | 界面里没有任何 ros-* 技能 | 工作区没登记项目 | `/ros-project new <id> <目录> [标题]` |
 | 界面空白或 404 | 该组合没有 web 服务，路由未挂载 | 确认 DSH 的 web 组合在跑；插件只在 `ctx.inject(['webServer'])` 时挂路由 |
 | 提示段里没有 Research OS | 工作区未加入或已暂停 | `/ros-enable` 恢复；未加入的工作区需要先建项目 |
@@ -1979,7 +1975,7 @@ projects:
 |---|---|---|
 | `src/index.ts` | 1,918 | 插件装配：设置解析、技能目录、提示段、命令包装、门禁钩子、permit 钩子、11 条路由、12 个工具 |
 | `src/codex/host.ts` | 186 | 按目录定位项目，复用研究命令和工具 |
-| `src/codex/confirmation.ts` | 139 | Codex 会话内提交、取消和研究者决定 |
+| `src/codex/confirmation.ts` | 147 | Codex 会话内提交、取消和研究者决定 |
 | `src/codex/ros.ts` | 17 | 启动会话工具或只读查询 |
 | `src/codex/reader.ts` | 536 | 读取项目、实验与文献 |
 | `src/codex/scope.ts` | 14 | 区分科研目录与插件目录 |
@@ -2002,7 +1998,7 @@ projects:
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `src/kernel/audit.ts` | 2,615 | 跨文件审计规则（`makeIssue` 计 108 条不同 code） |
+| `src/kernel/audit.ts` | 2,623 | 跨文件审计规则（`makeIssue` 计 108 条不同 code） |
 | `src/kernel/schemas.ts` | 1,199 | 19 份合同文件的校验 |
 | `src/kernel/stage.ts` | 909 | 三段阶段机、门禁、推进与回退、下一步 |
 | `src/kernel/records.ts` | 529 | 三本账与对照卡的读写 |
@@ -2015,7 +2011,7 @@ projects:
 | `src/kernel/retire.ts` | 385 | 清退：校验、写教训、标冻结、删产物 |
 | `src/kernel/ledger.ts` | 134 | 过程账本，九种事件 |
 | `src/kernel/style.ts` | 488 | 11 条风格规则 |
-| `src/kernel/lexicon.ts` | 349 | 词表三层与术语检查 |
+| `src/kernel/lexicon.ts` | 351 | 词表三层与术语检查 |
 | `src/kernel/write.ts` | 553 | 受控写入：白名单、前置、schema、原话保护、记账 |
 | `src/kernel/bibtex.ts` | 263 | 宽容的 BibTeX 读取 |
 | `src/kernel/run-exec.ts` | 244 | 起子进程、写机器段 |
@@ -2087,15 +2083,15 @@ projects:
 | 文件 | 条数 | 覆盖 |
 |---|---|---|
 | `test/client-cards.test.mjs` | 118 | 工作台卡片 |
-| `test/codex-host.test.mjs` | 292 | 会话确认与正式操作 |
+| `test/codex-host.test.mjs` | 310 | 会话确认与正式操作 |
 | `test/codex-reader.test.mjs` | 241 | 项目只读查询 |
 | `test/codex-work.test.mjs` | 204 | 讨论、交接与项目连接 |
 | `test/contract-join.test.mjs` | 85 | 合同关联 |
 | `test/permission-model.test.mjs` | 90 | 权限模型 |
 | `test/plan-amend.test.mjs` | 153 | 方案修订 |
 | `test/publications.test.mjs` | 57 | 发表记录检索 |
-| `test/audit.test.mjs` | 1,541 | 审计规则 |
-| `test/constraints.test.mjs` | 1,157 | schema 与供给约束 |
+| `test/audit.test.mjs` | 1,537 | 审计规则 |
+| `test/constraints.test.mjs` | 1,162 | schema 与供给约束 |
 | `test/tools.test.mjs` | 2,440 | 工具与命令 |
 | `test/kernel.test.mjs` | 724 | 门禁、回退、清退、stalled |
 | `test/cards.test.mjs` | 381 | 写作卡 |
@@ -2104,7 +2100,7 @@ projects:
 | `test/gate.test.mjs` | 181 | 文件与 shell 拦截 |
 | `test/style.test.mjs` | 141 | 风格规则 |
 | `test/active.test.mjs` | 98 | permit |
-| `test/lexicon.test.mjs` | 318 | 词表 |
+| `test/lexicon.test.mjs` | 320 | 词表 |
 | `test/surface.test.mjs` | 156 | 受控面 |
 | `test/dashboard.test.mjs` | 213 | 投影字段 |
 | `test/gate-adversarial.test.mjs` | 141 | 对抗路径 |

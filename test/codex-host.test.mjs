@@ -146,6 +146,24 @@ async function connect(t,home,capabilities) {
   return {request,receive,send,plugin}
 }
 
+test('Windows decision controls start blank and cancel without submitting', {skip:process.platform!=='win32'},async()=>{
+  const {dialog} = await import('../lib/types/codex/windows-decision.js')
+  const script = dialog.replace('$form.ShowDialog()', '(Test-BlankDialog)')
+  const check = [
+    'function Test-BlankDialog {',
+    '  if ($submit.Enabled -or $choice.SelectedIndex -ne -1 -or $id.Text -or $note.Text) {throw "unexpected default"}',
+    '  if ($choice.Items.Count -ne 4 -or $title.Text -notmatch "测试") {throw "bad controls"}',
+    '  return "Cancel"',
+    '}',
+  ].join('\n')
+  const result=spawnSync('powershell.exe',['-NoProfile','-NonInteractive','-STA','-EncodedCommand',
+    Buffer.from(check+'\n'+script,'utf16le').toString('base64')],{
+      windowsHide:true, encoding:'utf8', env:{...process.env,ROS_DECISION_TITLE:'测试\nC:\\example'},
+    })
+  assert.equal(result.status,0,result.stderr)
+  assert.equal(result.stdout.trim(),'')
+})
+
 test('legacy form capability omits mode and reports decline without assuming user intent',async t=>{
   const {root,ws}=await fixture(t,'frame-ready')
   const {request,send,receive}=await connect(t,ws,{elicitation:{}})

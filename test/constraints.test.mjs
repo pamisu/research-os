@@ -13,7 +13,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { applyProject } from '../lib/types/adoption.js'
@@ -442,10 +442,16 @@ test('audit warns on missing denominators, unfollowed positives and stray docs',
     await writeFile(join(root, 'experiments/e1/results.json'), '{"experiment":"e1","seed":0,"metrics":{"ASR":0.1}}\n')
     await writeFile(join(root, 'experiments/e1/verdict.md'), `---\nexperiment: e1\nverdict: uncertain\ndiagnosis: 先排除配置\nattribution: [config]\nattribution_evidence: [experiments/e1/results.json]\nnext_change: method\nnext_detail: 只改一个变量\npositive_signal:\n  present: true\n  description: 局部正例\n  minimal_repro: 重放 20 例\n  cost: 1 天\n---\n正文。\n`)
     await writeFile(join(root, 'notes.md'), '# stray\n')
+    await writeFile(join(root, 'route-card.md'), '# historical\n')
+    await mkdir(join(root,'other'),{recursive:true})
+    await writeFile(join(root,'other/index.yaml'),'entries: [{sources: [route-card.md]}]')
     const report = await audit(root, 'prove')
     assert.ok(report.warnings.some((item) => item.code === 'results.denominator.missing'), codes(report).join(','))
     assert.ok(report.warnings.some((item) => item.code === 'verdict.positive_signal.unfollowed'), codes(report).join(','))
-    assert.ok(report.warnings.some((item) => item.code === 'structure.stray_doc'), codes(report).join(','))
+    assert.deepEqual(report.warnings.find(item => item.code === 'structure.stray_doc').paths,['notes.md'])
+    const verdict = join(root,'experiments/e1/verdict.md')
+    await writeFile(verdict,(await readFile(verdict,'utf8')).replace('next_change: method','next_change: scoring'))
+    assert.ok(!(await audit(root,'prove')).warnings.some(i=>i.code==='verdict.positive_signal.unfollowed'))
   } finally {
     await rm(ws, { recursive: true, force: true })
   }
@@ -1124,8 +1130,7 @@ lessons:
     // reason stands on nothing, and a lesson is only worth carrying if its
     // citation is real.
     assert.ok(broken.errors.some((item) => item.code === 'lesson.cite.dangling'), codes(broken).join(','))
-    // A machine rule with no ruling behind it is a rule the model invented.
-    assert.ok(broken.warnings.some((item) => item.code === 'rule.origin.unknown'), codes(broken).join(','))
+    assert.ok(!broken.warnings.some(item => item.code === 'rule.origin.unknown'))
 
     await writeFile(join(root, 'rulings/rulings.yaml'), `version: 1
 project: p

@@ -158,8 +158,7 @@ shell 写目标含变量、命令替换或 `~` 时**拒绝而不猜**，fail-clo
 
 - 每条裁决必须有 `check`（机器检查 id 或人工复核步骤），否则 `ruling.check.missing` 报错。
 - 每条教训必须有 `why`、`cite`、`revive_if`，否则对应规则报错。
-- 机器规则必须追得回一条裁决（`rule.origin.unknown`）。`lesson` 与 `style` 组豁免：
-  教训账的来源就是"放弃"这个动作本身，而每条教训又必须 cite 到具体证据；文风是软性检查，不需要裁决授权。
+- 内置检查由框架定义。项目裁决选择自动检查时应写明 `check.ref`，缺失时报告 `rule.origin.unknown`。
 - 每条裁决该写 `accident`（这条规则防的是哪次事故或哪次观测），缺了报
   `ruling.accident.missing`。**规则只能被事故删掉**：写不出事故的规则，日后没有理由删，
   规则集只会增，最后没人读。`accident` 由模型补，`quote` 与 `rule` 只有人能改；
