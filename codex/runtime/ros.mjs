@@ -16425,7 +16425,7 @@ async function serve() {
 				capabilities: { tools: {} },
 				serverInfo: {
 					name: "research_os",
-					version: "0.4.3"
+					version: "0.5.0"
 				}
 			});
 		} else if (method === "ping") reply(id, {});

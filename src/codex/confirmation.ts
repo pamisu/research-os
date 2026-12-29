@@ -130,7 +130,7 @@ export async function serve() {
     if (method==='initialize') {
       const cap=(params?.capabilities as {elicitation?:{form?:object}})?.elicitation
       forms=cap?.form ? 'form' : cap && Object.keys(cap).length===0 ? 'legacy' : false
-      reply(id,{protocolVersion:params?.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'research_os',version:'0.4.3'}})
+      reply(id,{protocolVersion:params?.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'research_os',version:'0.5.0'}})
     } else if (method==='ping') reply(id,{})
     else if (method==='resources/list') reply(id,{resources:[]})
     else if (method==='resources/templates/list') reply(id,{resourceTemplates:[]})
