@@ -15993,94 +15993,6 @@ async function runHost(directory, action, input, ask, emit, signal) {
 		disarm(id);
 	}
 }
-// lib/types/codex/windows-decision.js
-const dialog = String.raw`
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Windows.Forms
-[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-$form = New-Object Windows.Forms.Form
-$form.Text = 'Research OS · 研究者决定'
-$form.Width = 620
-$form.Height = 420
-$form.StartPosition = 'CenterScreen'
-$form.TopMost = $true
-$form.Font = New-Object Drawing.Font('Microsoft YaHei UI', 10)
-function Add-Control($type, $label, $x, $y, $w, $h) {
-  $control = New-Object ("Windows.Forms." + $type)
-  $control.SetBounds($x,$y,$w,$h)
-  $control.Text = $label
-  $form.Controls.Add($control)
-  return $control
-}
-$title = Add-Control TextBox $env:ROS_DECISION_TITLE 16 12 568 72
-$title.Multiline = $true
-$title.Height = 72
-$title.ReadOnly = $true
-$title.ScrollBars = 'Vertical'
-$title.Text = $env:ROS_DECISION_TITLE.Replace([string][char]10,[Environment]::NewLine)
-$null = Add-Control Label '请选择操作' 16 98 240 26
-$choice = Add-Control ComboBox '' 16 126 252 32
-$choice.DropDownStyle = 'DropDownList'
-$choice.Items.AddRange([object[]]@('推进阶段','回退阶段','记录裁决','撤回裁决'))
-$choice.SelectedIndex = -1
-$null = Add-Control Label '裁决编号（仅撤回时填写）' 292 98 290 26
-$id = Add-Control TextBox '' 292 126 292 32
-$id.Enabled = $false
-$null = Add-Control Label '理由或裁决原话（推进阶段可留空）' 16 176 560 26
-$note = Add-Control TextBox '' 16 204 568 32
-$hint = Add-Control Label '回退只记录理由。长期约束请另记裁决。' 16 253 568 50
-$submit = Add-Control Button '提交决定' 334 318 122 38
-$submit.Enabled = $false
-$cancel = Add-Control Button '取消' 468 318 116 38
-$cancel.DialogResult = 'Cancel'
-$form.CancelButton = $cancel
-$choice.add_SelectedIndexChanged({
-  $id.Enabled = $choice.SelectedIndex -eq 3
-  $id.Clear()
-  $note.Clear()
-  $submit.Enabled = $choice.SelectedIndex -ge 0
-})
-$submit.add_Click({
-  if ($id.Enabled -and $id.Text.Trim() -notmatch '^r-[0-9]{1,6}$') {
-    $hint.Text = '请填写要撤回的裁决编号，例如 r-003。'
-  } elseif ($choice.SelectedIndex -gt 0 -and !$note.Text.Trim()) {
-    $hint.Text = '请填写理由或裁决原话。'
-  } elseif ($id.Enabled -and $note.Text.Trim().Length -lt 4) {
-    $hint.Text = '请写明撤回原因，至少四个字。'
-  } else {
-    $form.DialogResult = 'OK'
-  }
-})
-try {
-  if ($form.ShowDialog() -eq 'OK') {
-    @{choice=$choice.SelectedItem; ruling_id=$id.Text; note=$note.Text} | ConvertTo-Json -Compress
-  }
-} finally { $form.Dispose() }
-`;
-async function windowsDecision(title, signal) {
-	if (process.platform !== "win32" || !process.env.SystemRoot) throw Error("Windows 窗口只适用于本机 Windows 会话。未修改项目。");
-	const exe = join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-	const args = [
-		"-NoProfile",
-		"-NonInteractive",
-		"-STA",
-		"-EncodedCommand",
-		Buffer.from(dialog, "utf16le").toString("base64")
-	];
-	const { stdout } = await promisify(execFile)(exe, args, {
-		signal,
-		windowsHide: true,
-		env: {
-			...process.env,
-			ROS_DECISION_TITLE: title
-		}
-	}).catch(() => {
-		throw Error("研究者窗口未能完成操作。未修改项目。");
-	});
-	signal.throwIfAborted();
-	if (!stdout.trim()) throw Error("窗口已关闭，未提交决定。未修改项目。");
-	return JSON.parse(stdout);
-}
 // lib/types/codex/confirmation.js
 const directory = {
 	type: "string",
@@ -16131,18 +16043,12 @@ const tools = [{
 	}
 }, {
 	name: "research_decide",
-	description: "只在研究者要推进、回退、记录或撤回裁决时使用。由本人填写决定。只有研究者明确要求 Windows 窗口时才传 interface=windows。",
+	description: "只在研究者要推进、回退、记录或撤回裁决时使用。由本人在会话中输入决定。",
 	inputSchema: {
 		type: "object",
 		additionalProperties: false,
 		required: ["directory"],
-		properties: {
-			directory,
-			interface: {
-				type: "string",
-				enum: ["form", "windows"]
-			}
-		}
+		properties: { directory }
 	}
 }];
 /** Codex handles authorization for submissions. Only a live reply to the
@@ -16222,9 +16128,7 @@ async function serve() {
 		const answer = reply.result;
 		if (answer?.action === "cancel" || answer?.action === "decline") throw Error("会话返回" + answer.action + timing + "，未收到研究者决定。未修改项目。");
 		if (answer?.action !== "accept" || typeof answer.content?.choice !== "string") throw Error("研究者决定表单没有返回有效答复。未修改项目。");
-		return decisionLine(answer.content);
-	};
-	function decisionLine(content) {
+		const content = answer.content;
 		const note = typeof content?.note === "string" ? content.note.trim() : "";
 		const ruling = typeof content?.ruling_id === "string" ? content.ruling_id.trim() : "";
 		if (ruling && content?.choice !== "撤回裁决") throw Error("填写裁决编号时请选择撤回裁决。未修改项目。");
@@ -16238,7 +16142,7 @@ async function serve() {
 		if (content?.choice === "撤回裁决" && /^r-\d{1,6}\s+.+$/i.test(note)) return "/ros-rule drop " + note;
 		if (content?.choice === "记录裁决" && !/^drop\s+/i.test(note)) return "/ros-rule " + note;
 		throw Error("请核对操作和裁决编号。未修改项目。");
-	}
+	};
 	async function invoke(id, params) {
 		const out = [];
 		try {
@@ -16246,13 +16150,11 @@ async function serve() {
 			const args = params.arguments;
 			if (!tool || !args || typeof args.directory !== "string" || !isAbsolute(args.directory) || Object.keys(args).some((key) => !Object.hasOwn(tool.inputSchema.properties, key))) throw Error("请使用项目绝对目录。阶段与裁决只能由本人在会话里输入。");
 			const decision = tool.name === "research_decide";
-			if (decision && args.interface !== void 0 && args.interface !== "form" && args.interface !== "windows") throw Error("请选择会话表单或 Windows 窗口。未修改项目。");
-			const prompt = args.interface === "windows" ? async (title) => decisionLine(await windowsDecision(title, controller.signal)) : ask;
 			const input = decision ? "" : JSON.stringify({
 				command: args.command,
 				calls: args.calls
 			});
-			await runHost(args.directory, decision ? "human" : "submit", input, prompt, (text) => out.push(text), controller.signal);
+			await runHost(args.directory, decision ? "human" : "submit", input, ask, (text) => out.push(text), controller.signal);
 			reply(id, { content: [{
 				type: "text",
 				text: out.join("\n")
@@ -16303,7 +16205,7 @@ async function serve() {
 				capabilities: { tools: {} },
 				serverInfo: {
 					name: "research_os",
-					version: "0.4.1"
+					version: "0.4.2"
 				}
 			});
 		} else if (method === "ping") reply(id, {});
