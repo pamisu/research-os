@@ -5,17 +5,14 @@
  * model cannot invoke one. That is the whole trust story: the framework write
  * channel opens because a command handler ran, never because a message says so.
  *
- * Three of the commands are human authority rather than research work:
- * `/ros-pass` passes the current stage, `/ros-back` rolls it back after it
- * passed, and `/ros-rule` records one sentence the human said as a ruling. All
- * three call the kernel directly and arm no skill — there is nothing for the
- * model to do between the keystroke and the file.
+ * The human-only handlers never borrow a model turn to collect a decision.
  */
-import { randomUUID } from 'node:crypto'
+import { requirements, type Ask } from './requirements.js'
+import { createHash, randomUUID } from 'node:crypto'
 import { inspectRebuild, backupRebuild, rebuildSummary, refreshGuides } from '../kernel/rebuild.js'
 import { lstat, mkdir, readFile, readdir, rename as renamePath, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
-import { dump, load } from 'js-yaml'
+import { dump } from 'js-yaml'
 import type { ProjectEntry, RegistryRead } from '../registry.js'
 import {
   REGISTRY_DIR,
@@ -41,7 +38,7 @@ import { renameIdentity } from '../kernel/identity.js'
 import { clearSelection, readSelection, writeSelection } from '../kernel/context.js'
 import type { ProjectContext } from '../kernel/context.js'
 import { buildContext } from '../kernel/context.js'
-import { LEGACY_REJECTIONS_PATH, LESSONS_PATH, LESSONS_TEMPLATE, RULINGS_PATH, RULINGS_TEMPLATE, readLessons } from '../kernel/records.js'
+import { LEGACY_REJECTIONS_PATH, LESSONS_PATH, LESSONS_TEMPLATE, RULINGS_PATH, RULINGS_TEMPLATE, isActiveRuling, readLessons } from '../kernel/records.js'
 import { cardForPath } from '../kernel/cards.js'
 import { canonicalYamlHash } from '../kernel/hash.js'
 import { hasRegistry, setPaused, workspaceMode } from '../kernel/workspace-mode.js'
@@ -77,10 +74,20 @@ export const COMMAND_NAMES = [
   'ros-present',
   'ros-review',
   'ros-session',
+  'ros-save',
   'ros-check',
   'ros-pass',
   'ros-back',
   'ros-rule',
+  'ros-add-rule',
+  'ros-edit-rule',
+  'ros-drop-rule',
+  'ros-new',
+  'ros-adopt',
+  'ros-rebuild',
+  'ros-rename',
+  'ros-move',
+  'ros-remove',
   'ros-project',
   'ros-next',
   'ros-enable',
@@ -104,16 +111,26 @@ export type CommandName = typeof COMMAND_NAMES[number]
  *   human     no turn is armed; the handler itself is the action
  */
 export const COMMAND_AUTHORITY: Readonly<Record<CommandName, 'read' | 'stage' | 'maintain' | 'human'>> = {
-  ros: 'stage',
+  ros: 'read',
   'ros-frame': 'stage',
   'ros-prove': 'stage',
   'ros-present': 'stage',
   'ros-review': 'stage',
-  'ros-session': 'stage',
+  'ros-session': 'read',
+  'ros-save': 'stage',
   'ros-check': 'read',
   'ros-pass': 'human',
   'ros-back': 'human',
-  'ros-rule': 'human',
+  'ros-rule': 'read',
+  'ros-add-rule': 'human',
+  'ros-edit-rule': 'human',
+  'ros-drop-rule': 'human',
+  'ros-new': 'human',
+  'ros-adopt': 'maintain',
+  'ros-rebuild': 'maintain',
+  'ros-rename': 'human',
+  'ros-move': 'human',
+  'ros-remove': 'human',
   'ros-project': 'maintain',
   'ros-next': 'read',
   'ros-enable': 'human',
@@ -122,32 +139,14 @@ export const COMMAND_AUTHORITY: Readonly<Record<CommandName, 'read' | 'stage' | 
   'ros-use': 'human',
 }
 
-/** Every skill a command may arm. `ros` resolves to one of these. */
-const ARMABLE = [...Object.values(STAGE_SKILLS), 'ros-review', 'ros-session', 'ros-next', 'ros-check'] as const
-
-/**
- * Which skill `/ros <text>` should arm.
- *
- * A permit names one skill, and the artifact write must match it, so the router
- * cannot arm `ros` and then have a stage skill write: the write would be refused.
- * Two rules, in order: an explicitly named skill wins, otherwise the current
- * stage decides — which is the same answer `nextAction` gives.
- */
-export function resolveRouterSkill(rawInput: string, stage: Stage): string {
-  for (const skill of ARMABLE) {
-    if (new RegExp(`(^|[^a-z-])${skill}([^a-z-]|$)`).test(rawInput)) return skill
-  }
-  // "记一下交接" is a session request in plain words; routing it to the stage
-  // skill would arm a turn whose only job is to write an artifact.
+/** A navigation question can open only a read-only discussion. */
+export function resolveRouterSkill(rawInput: string, _stage: Stage): string {
   if (/交接|接手|handoff|新会话/i.test(rawInput)) return 'ros-session'
   // "查一下文风" is a read-only request about text already written. Routing it
   // to the stage skill would arm a turn that can rewrite the file; the human
   // asked for a diagnosis, not an edit.
   if (/文风|术语|通读|校对|措辞|读起来|读不下去|病句|style/i.test(rawInput)) return 'ros-check'
-  // "下一步做什么" is a question about the state, not a request to write: route
-  // it to the read-only recommendation skill instead of a stage skill.
-  if (/下一步|该做什么|现在做什么|卡住|推荐|next/i.test(rawInput)) return 'ros-next'
-  return STAGE_SKILLS[stage]
+  return 'ros-next'
 }
 
 /** Commands that arm the write channel; the human-authority ones do not. */
@@ -157,6 +156,7 @@ export const SKILL_COMMANDS: Readonly<Record<string, string>> = {
   'ros-present': 'ros-present',
   'ros-review': 'ros-review',
   'ros-session': 'ros-session',
+  'ros-save': 'ros-save',
   'ros-next': 'ros-next',
   'ros-check': 'ros-check',
 }
@@ -169,6 +169,8 @@ export interface CommandResult {
 
 export interface CommandInvocation {
   readonly agent: { readonly id: string; followup(message: unknown): void }
+  readonly ask?: Ask
+  readonly signal?: AbortSignal
   readonly rawInput: string
 }
 
@@ -231,7 +233,7 @@ export function buildInstruction(skill: string, rawInput: string, context: Proje
   const readOnly = isReadOnlySkill(skill)
   const lines = [
     `[Research OS 会话命令] skill=${skill}`,
-    request === '' ? 'human_says: (未附文字；按该 skill 的默认流程执行)' : `human_says: ${request}`,
+    request === '' ? 'human_says: (未附文字。按下方范围处理。)' : `human_says: ${request}`,
     '',
     '── 内核事实（不要重新提问，直接用它）──',
     context.text,
@@ -259,21 +261,23 @@ export function buildInstruction(skill: string, rawInput: string, context: Proje
   }
   lines.push(
     '── 这一次做多少 ──',
-    readOnly
+    skill === 'ros-session' ? '只读接手，核对交接、研究者要求和依据。报告发生了什么变化，不自动续做。'
+      : skill === 'ros-save' ? '只保存 handoff.md，说明哪些已决定、哪些仍是建议。'
+      : readOnly
       ? (skill === 'ros-next'
           ? '回答一个问题：下一步做什么。用户点名只看某一件事就只回答那一件，不扩展到整段计划。'
           : '只查被点名的文本：没点名就查当前阶段的主文件。查完给清单，不改文件，不扩展到研究内容。')
       : '人类可以只点名其中一步（例：/ros-frame 只做调研、/ros-prove 只写预注册、/ros-present 只改引言）。只做被点名的部分，不补没点名的产物；前置不够就照实说缺什么，别为凑齐而编。',
-    ...(readOnly ? [] : ['没有点名范围时，按 skill 的完整流程走。']),
+    ...(readOnly || skill === 'ros-save' ? [] : ['没有点名范围时，先询问本次目标，不能自行扩大任务。']),
     ...(readOnly ? [] : ['不管做多少，回复末尾写三行：这次写了什么、还缺什么、下一步（与 /ros-next 一致）。']),
     '',
     '── 停在人类处 ──',
     '阶段推进与回退是人类的动作：要前进请人类敲 /ros-pass，要撤回请人类敲 /ros-back <理由>。不要自己改 stage。',
     '方案不是阶段动作：任何阶段都能写 plan.md，版本由写入通道自动加一，不用回退；改完把 claims 按新版重签，证据保留原版本。',
-    ...(readOnly
+    ...(skill === 'ros-save' ? [] : readOnly
       ? ['推荐里写到 /ros-pass、/ros-back、/ros-rule、/ros-project 时，只写给人敲，不要自己执行。']
-      : ['这一轮改过合同文件时，收工前提醒人类敲 /ros-session 记一份交接：下一个会话的开工简报会先带上它。']),
-    '人类说过的约束由人敲 /ros-rule <一句话> 记进裁决账；你把原话逐字转录，不代替人做决定，也不改写已写下的裁决。',
+      : ['这一轮改过合同文件时，收工前提醒人类敲 /ros-save 记一份交接：下一个会话的开工简报会先带上它。']),
+    '只认要求表中生效的本人原话。普通讨论、临时指令和设计选择不得升格为要求。/ros-rule 只读。新增须由本人输入 /ros-add-rule。',
   )
   return lines.join('\n')
 }
@@ -284,6 +288,11 @@ function firstToken(raw: string): { head: string; rest: string } {
   if (trimmed === '') return { head: '', rest: '' }
   const match = /^(\S+)\s*([\s\S]*)$/.exec(trimmed)
   return match === null ? { head: trimmed, rest: '' } : { head: match[1]!, rest: match[2] ?? '' }
+}
+
+function pathAndTitle(input: string) {
+  const quoted = /^("(?:[^"\\]|\\.)*")(?:\s+([\s\S]*))?$/.exec(input.trim())
+  return quoted ? {head:JSON.parse(quoted[1]) as string,rest:quoted[2] ?? ''} : firstToken(input)
 }
 
 function stageList(): string {
@@ -704,100 +713,6 @@ async function migrateLessons(root: string, project: string): Promise<string | u
   return `${LESSONS_PATH}：从旧否决账搬来 ${String(entries.length)} 条（旧文件已删）${debt === 0 ? '' : `；其中 ${String(debt)} 条没有 cite，要补上它死于哪份证据`}`
 }
 
-interface RulingAppend {
-  readonly id: string
-  readonly total: number
-}
-
-/**
- * Append one ruling, verbatim, to the human's ledger.
- *
- * `quote` and `rule` get the same sentence on purpose: the model's job is to
- * transcribe what the human said, not to translate it into its own constraint.
- * The human can rewrite `rule` in the file afterwards; a paraphrase written here
- * would be the model inventing a rule nobody said.
- */
-async function appendRuling(root: string, project: string, quote: string): Promise<RulingAppend> {
-  const file = resolve(root, RULINGS_PATH)
-  let raw: string
-  try {
-    raw = await readFile(file, 'utf8')
-  } catch {
-    raw = RULINGS_TEMPLATE.replace('{{project}}', project).replace('{{date}}', today())
-  }
-  const parsed = load(raw)
-  const doc = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
-    ? { ...(parsed as Record<string, unknown>) }
-    : {}
-  const existing = Array.isArray(doc.rulings) ? doc.rulings : []
-  let highest = 0
-  for (const item of existing) {
-    const id = typeof item === 'object' && item !== null ? (item as { id?: unknown }).id : undefined
-    const match = typeof id === 'string' ? /^R-(\d+)$/i.exec(id) : null
-    if (match !== null) highest = Math.max(highest, Number.parseInt(match[1] ?? '0', 10))
-  }
-  const ruling = {
-    id: `R-${String(highest + 1).padStart(3, '0')}`,
-    quote,
-    rule: quote,
-    check: { kind: 'manual', ref: '待补' },
-    scope: 'global',
-  }
-  const next = {
-    version: typeof doc.version === 'number' ? doc.version : 1,
-    project: typeof doc.project === 'string' && doc.project !== '' ? doc.project : project,
-    as_of: today(),
-    rulings: [...existing, ruling],
-    ...Object.fromEntries(Object.entries(doc).filter(([key]) => !['version', 'project', 'as_of', 'rulings'].includes(key))),
-  }
-  await mkdir(dirname(file), { recursive: true })
-  await writeFile(
-    file,
-    `# 每条裁决：用户原话、一句可执行的规则、检查方式。只增不删；被取代的写 superseded_by。\n${dump(next, { lineWidth: 120 })}`,
-    'utf8',
-  )
-  return { id: ruling.id, total: (next.rulings as unknown[]).length }
-}
-
-/**
- * Retire one ruling by the human's decision.
- *
- * A rule is written for an accident. When that accident can no longer happen,
- * the rule keeps failing things that are now fine. Only the human can say this.
- * The entry stays in the ledger, marked with the date and the reason.
- */
-async function dropRuling(root: string, id: string, reason: string): Promise<{ readonly id: string; readonly reason: string }> {
-  const target = id.trim().toUpperCase()
-  const why = reason.trim()
-  if (why.length < 4) throw new Error('撤回一条裁决要写理由：它对应的那件事为什么不会再发生')
-  const file = resolve(root, RULINGS_PATH)
-  let raw: string
-  try {
-    raw = await readFile(file, 'utf8')
-  } catch {
-    throw new Error('还没有裁决账：先记一条，再撤回')
-  }
-  const parsed = load(raw)
-  const doc = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
-    ? { ...(parsed as Record<string, unknown>) }
-    : {}
-  const existing = Array.isArray(doc.rulings) ? doc.rulings : []
-  const matches = existing.filter((item) => {
-    const value = typeof item === 'object' && item !== null ? (item as { id?: unknown }).id : undefined
-    return typeof value === 'string' && value.trim().toUpperCase() === target
-  })
-  if (!matches.length) throw new Error(`裁决账里没有 ${target}`)
-  if (matches.length !== 1) throw new Error('裁决编号重复，未撤回。')
-  if (matches[0].dropped || matches[0].superseded_by) throw new Error('裁决已经撤回或被取代，保留原记录。')
-  const index = existing.indexOf(matches[0])
-  const at = today()
-  const rulings = existing.map((item, position) => position === index && typeof item === 'object' && item !== null
-    ? { ...(item as Record<string, unknown>), dropped: { at, reason: why } }
-    : item)
-  await writeFile(file, `# 每条裁决：用户原话、一句可执行的规则、检查方式。只增不删；被取代的写 superseded_by，撤回的写 dropped。\n${dump({ ...doc, as_of: at, rulings }, { lineWidth: 120 })}`, 'utf8')
-  return { id: target, reason: why }
-}
-
 /**
  * Artifacts whose last write was judged by a card that has since changed.
  *
@@ -837,7 +752,7 @@ export interface InstallResult {
  */
 const NO_PROJECT_TEXT = [
   '这个工作区还没有科研项目，框架不会在这里启动（什么也没改）。',
-  '要开始：/ros-project new <id> <目录> [标题]',
+  '输入 /ros-new 新建，已有目录请用 /ros-adopt。',
   '如果这个目录只做别的研究，忽略这条就行。',
 ].join('\n')
 
@@ -859,6 +774,27 @@ function targetErrorText(error: unknown): string {
   return NO_PROJECT_TEXT
 }
 
+const navigation = [
+  '科研工作　立题 /ros-frame　实证 /ros-prove　成稿 /ros-present　评审 /ros-review　文字检查 /ros-check',
+  '日常会话　只读接手 /ros-session　讨论下一步 /ros-next　保存交接 /ros-save',
+  '研究者要求　查看 /ros-rule　新增 /ros-add-rule　修改 /ros-edit-rule　撤回 /ros-drop-rule',
+  '阶段　推进 /ros-pass　回退 /ros-back',
+  '项目　列表 /ros-project　切换 /ros-use　新建 /ros-new　接管 /ros-adopt　整理 /ros-rebuild',
+  '管理　改名 /ros-rename　搬迁 /ros-move　删除 /ros-remove　体检 /ros-doctor　暂停 /ros-disable　恢复 /ros-enable',
+].join('\n')
+
+function questions(invocation: CommandInvocation): Ask {
+  return async (question, choices) => {
+    const { ask, signal } = invocation
+    if (!ask) throw Error('当前会话不支持本人输入，请在支持提问的会话中操作。未修改。')
+    signal?.throwIfAborted()
+    const answer = await ask(question, choices)
+    signal?.throwIfAborted()
+    if (!answer.trim() || (choices && !choices.includes(answer))) throw Error('未收到有效选择，未修改。')
+    return answer
+  }
+}
+
 export function registerCommands(registry: CommandsRegistry, host: CommandHost): (() => void)[] {
   const disposers: (() => void)[] = []
 
@@ -868,6 +804,11 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
       description,
       input: { hint },
       async handler(invocation) {
+        if (name === 'ros' && !invocation.rawInput.trim()) {
+          const selected = await host.resolveTarget(invocation.agent.id).catch(() => null)
+          const label = selected ? (selected.entry.title || selected.entry.id) + ' · ' + STAGE_LABELS[await readStage(selected.root)] : '请选择项目'
+          return {kind:'success', text:label+'\n'+navigation}
+        }
         let target
         try {
           target = await host.resolveTarget(invocation.agent.id)
@@ -875,12 +816,12 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
           return { kind: 'error', text: targetErrorText(error) }
         }
         const context = await buildContext(target.workspace, target.entry)
-        // `/ros` routes: the permit has to name the skill that will write.
+        // Navigation may start a read-only discussion, never a stage turn.
         const armed = name === 'ros'
           ? resolveRouterSkill(invocation.rawInput, context.project.stage)
           : skill
         arm(invocation.agent.id, armed, target.entry.id, COMMAND_AUTHORITY[name] === 'maintain' ? 'maintain' : 'stage')
-        await appendEvent(target.root, {
+        if (!isReadOnlySkill(armed)) await appendEvent(target.root, {
           type: 'skill.start',
           actor: 'ai',
           project: target.entry.id,
@@ -888,25 +829,26 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
           data: { kind: 'primary', stage: context.project.stage, via: `/${name}` },
         }).catch(() => undefined)
         invocation.agent.followup(turnMessage(buildInstruction(armed, invocation.rawInput, context), armed))
-        const routed = armed === skill ? '' : `（/ros 路由到 ${armed}）`
-        const write = isReadOnlySkill(armed)
+        const routed = armed === skill ? '' : '（只读导航）'
+        const write = armed === 'ros-save' ? '仅保存交接。' : isReadOnlySkill(armed)
           ? '这一回合只读：不写合同文件，只按格式回答。'
           : '这一回合内可写合同文件。'
         return {
           kind: 'success',
-          text: `${armed} 已启动${routed}（${context.project.id} · ${context.project.stage} 阶段，gate=${context.gate.pass ? 'pass' : 'blocked'}）。${write}`,
+          text: `${armed} 已启动${routed}（${target.entry.title || target.entry.id} · ${STAGE_LABELS[context.project.stage]}）。${write}`,
         }
       },
     }))
   }
 
-  skillCommand('ros', 'ros', 'Research OS 自然语言入口：按当前阶段进入对应技能。', '你的要求（自然语言）')
+  skillCommand('ros', 'ros', '研究导航与只读讨论。输入 /ros 查看命令。', '你的要求（自然语言）')
   for (const stage of STAGES) {
     const skill = STAGE_SKILLS[stage]
     skillCommand(skill as CommandName, skill, `${STAGE_LABELS[stage]}阶段的技能。`, '你的要求（自然语言）')
   }
   skillCommand('ros-review', 'ros-review', '跨阶段反方评审：claim-evidence 链、引用、复现。', '要审的对象（自然语言）')
-  skillCommand('ros-session', 'ros-session', '会话交接：把这一轮做到哪、卡在哪、下一步写成一页，新会话接着干。', '记录交接 | 接手继续（自然语言）')
+  skillCommand('ros-session', 'ros-session', '只读接手，核对上次交接和当前项目。', '想了解的进展（可省略）')
+  skillCommand('ros-save', 'ros-save', '保存本轮交接，只能写交接。', '需要记录的内容（可省略）')
   skillCommand('ros-next', 'ros-next', '只读讨论下一步。可以问操作命令，也可以比较研究方向。', '你的问题（自然语言，可以省略）')
   skillCommand('ros-check', 'ros-check', '人读的文字体检：文风、术语、句长。默认只跑确定性检查，人说“逐句”才起子智能体；只出清单，不改文件。', '要查的文件或文本（可省略）')
 
@@ -919,10 +861,10 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
    * driven from the keyboard. Switching writes view state only — no file, stage
    * or ruling moves — so it is safe to do between any two commands.
    */
-  disposers.push(registry.register({
+  const useCommand: CommandDefinition = {
     name: 'ros-use',
-    description: '切换当前项目：/ros-use [项目id]。不带参数列出本工作区的全部项目与状态。',
-    input: { hint: '<项目id>（可省略）' },
+    description: '切换项目。留空选择，或输入项目名称。',
+    input: { hint: '项目名称（可省略）' },
     async handler(invocation) {
       const workspace = await host.resolveWorkspace(invocation.agent.id)
       if (!hasRegistry(workspace.path)) {
@@ -930,22 +872,32 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
           kind: 'success',
           text: [
             '模式：未启用（这个工作区还没有科研项目，没有可切换的）',
-            '开始：/ros-project new <id> <目录> [标题]',
+            '开始：/ros-new 或 /ros-adopt',
           ].join('\n'),
         }
       }
       const read = await readRegistry(workspace.path)
       const active = read.entries.filter((entry) => entry.archived !== true)
       if (active.length === 0) return { kind: 'error', text: NO_PROJECT_TEXT }
-      const { head } = firstToken(invocation.rawInput)
-      if (head === '') {
+      const head = invocation.rawInput.trim()
+      let selected: ProjectEntry | undefined
+      if (!head && invocation.ask) {
+        const labels = active.map(item=>(item.title || item.id)+' · '+item.root)
+        try {
+          const answer = await questions(invocation)('请选择要切换的项目。',['取消', ...labels])
+          const index = labels.indexOf(answer)
+          if (index < 0) return {kind:'success', text:'未切换项目。'}
+          selected = active[index]
+        } catch (e) { return {kind:'error',text:errorText(e)} }
+      }
+      if (!selected && head === '') {
         const selection = await readSelection(workspace.path)
         const lines = ['本工作区的科研项目（▶ = 当前）：']
         for (const entry of active) {
-          let row = `  ${entry.id === selection?.project ? '▶' : ' '} ${entry.id}  ${entry.title}`
+          let row = `  ${entry.id === selection?.project ? '▶' : ' '} ${entry.title || entry.id}  ·  ${entry.root}`
           try {
             const stage = await readStage((await normalizeProjectRoot(workspace.path, entry.root)).absolute)
-            row += `  · ${stage}（${STAGE_LABELS[stage]}）`
+            row += `  · ${STAGE_LABELS[stage]}`
           } catch {
             row += '  · 目录不可读'
           }
@@ -953,16 +905,17 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
         }
         lines.push(active.length === 1
           ? '只有一个项目，命令本来就作用在它身上。'
-          : '切换：/ros-use <项目id>（侧栏「项目」下拉是同一个开关）')
+          : '切换项目请用 /ros-use')
         return { kind: 'success', text: lines.join('\n') }
       }
-      const entry = active.find((item) => item.id === head)
+      const matches = active.filter(item => item.id === head || item.title === head)
+      const entry = selected ?? (matches.length === 1 ? matches[0] : undefined)
       if (entry === undefined) {
         return {
           kind: 'error',
           text: [
-            `没有这个项目：${head}`,
-            `可选：${active.map((item) => item.id).join('、')}`,
+            matches.length ? '项目名称重复，请按目录选择。' : `没有这个项目：${head}`,
+            `可选：${active.map((item) => item.title || item.id).join('、')}`,
             '用 /ros-use 不带参数可以看到每个项目现在到哪一步。',
           ].join('\n'),
         }
@@ -971,16 +924,17 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
       const target = { workspace, entry, root: (await normalizeProjectRoot(workspace.path, entry.root)).absolute }
       const context = await buildContext(target.workspace, target.entry)
       const lines = [
-        `已切换到 ${entry.id}（${entry.title}）`,
-        `阶段：${context.project.stage}（${context.gate.label}）· gate=${context.gate.pass ? 'pass' : 'blocked'}`,
+        `已切换到 ${entry.title || entry.id}（${entry.root}）`,
+        `当前处于${context.gate.label}阶段，${context.gate.pass ? '已满足推进条件' : '还有待完成的事项'}。`,
         context.plan.version === null ? '方案：plan.md 还没有 version' : `方案：plan.md v${String(context.plan.version)}`,
-        `账目：裁决 ${String(context.rulings.rulings.length)} 条、教训 ${String(context.lessons.lessons.length)} 条`,
+        `账目：生效要求 ${String(context.rulings.rulings.filter(isActiveRuling).length)} 条、教训 ${String(context.lessons.lessons.length)} 条`,
         `下一步：/${context.next.skill} <你的要求>（${context.next.label}）`,
         '切换只改“看哪个项目”，不动任何文件；下一条命令就作用在它身上。',
       ]
       return { kind: 'success', text: lines.join('\n') }
     },
-  }))
+  }
+  disposers.push(registry.register(useCommand))
 
   /**
    * The read-only half of the repair pair: report, do not touch.
@@ -993,7 +947,7 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
    */
   disposers.push(registry.register({
     name: 'ros-doctor',
-    description: '体检（只查不改）：骨架缺什么、旧阶段名与旧账会怎么迁、门禁缺什么、哪些产物待重签、哪些证据基于旧版方案。要修敲 /ros-project rebuild <id>。',
+    description: '体检（只查不改）：骨架缺什么、旧阶段名与旧账会怎么迁、门禁缺什么、哪些产物待重签、哪些证据基于旧版方案。要修复请用 /ros-rebuild。',
     async handler(invocation) {
       const workspace = await host.resolveWorkspace(invocation.agent.id)
       if (!hasRegistry(workspace.path)) {
@@ -1001,7 +955,7 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
           kind: 'success',
           text: [
             '模式：未启用（这个工作区还没有科研项目，没有可体检的东西）',
-            '开始：/ros-project new <id> <目录> [标题]',
+            '开始：/ros-new 或 /ros-adopt',
           ].join('\n'),
         }
       }
@@ -1024,7 +978,7 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
         `方案：${context.plan.version === null ? 'plan.md 还没有 version' : `plan.md v${String(context.plan.version)}`}`,
         preview.actions.length === 0
           ? '可修：没有要修的结构与账'
-          : `可修（敲 /ros-project rebuild ${context.project.id} 执行）：`,
+          : `可修（用 /ros-rebuild 预览后选择范围）：`,
         ...preview.actions.map((item) => `  - ${item}`),
       ]
       if (await existsPath(resolve(root, 'decisions'))) {
@@ -1053,7 +1007,7 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
       }
       lines.push(`核对：${String(auditErrors.length)} 个错误，${String(context.gate.audit.warnings.length)} 条提醒`)
       for (const row of auditErrors.slice(0, 5)) lines.push(`  - ${row.code}: ${row.message}`)
-      lines.push('只查不改：这份报告没有动任何文件。结构上的问题用 /ros-project rebuild 修（它补完结构会起一回合把内容读进框架）；内容上的问题回对应段。')
+      lines.push('只查不改：这份报告没有动任何文件。结构上的问题用 /ros-rebuild 选择只修复结构；内容上的问题回对应段。')
       lines.push(`下一步：/${context.next.skill} <你的要求>（${context.next.label}）`)
       return { kind: 'success', text: lines.join('\n') }
     },
@@ -1079,7 +1033,7 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
         if (!hasRegistry(workspace.path)) {
           return {
             kind: 'error',
-            text: '这个工作区还没有科研项目，框架本来就没在管事。\n要开始：/ros-project new <id> <目录> [标题]',
+            text: '这个工作区还没有科研项目，框架本来就没在管事。\n要开始：/ros-new 或 /ros-adopt',
           }
         }
         // Projects created before the explanation existed get it now, which is
@@ -1128,7 +1082,8 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
       } catch (error) {
         return { kind: 'error', text: targetErrorText(error) }
       }
-      const { head } = firstToken(invocation.rawInput)
+      const head = invocation.rawInput.trim()
+      if (head && !isStage(head)) return {kind:'error',text:'未识别目标阶段。推进到下一阶段请只输入 /ros-pass。'}
       const to: Stage | undefined = isStage(head) ? head : undefined
       try {
         const result = await passStage(target.root, {
@@ -1164,14 +1119,18 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
   /**
    * The backward human action: roll the current stage back, with a reason.
    *
-   * Keep the reason in the stage event. Only ros-rule creates a ruling.
+   * Keep the reason in the stage event. Only a dedicated human command creates a requirement.
    */
   disposers.push(registry.register({
     name: 'ros-back',
     description: '人类回退阶段：/ros-back <理由>。只移动阶段，不改方案版本；理由必填，原话记入 stage.back。',
     input: { hint: '为什么撤回这一段（必填，会逐字记录）' },
     async handler(invocation) {
-      const reason = invocation.rawInput.trim()
+      let reason = invocation.rawInput.trim()
+      if (!reason && invocation.ask) {
+        try { reason = (await questions(invocation)('为什么回退阶段？理由只记入本次阶段事件。')).trim() }
+        catch (e) { return {kind:'error',text:errorText(e)} }
+      }
       if (reason === '') {
         return {
           kind: 'error',
@@ -1206,91 +1165,23 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
     },
   }))
 
-  /**
-   * The one-sentence ruling.
-   *
-   * A "no" in the conversation used to become a decision card and then a YAML
-   * field nobody read. Now it becomes one line in the human's ledger, in the
-   * human's own words. The command writes the file itself because the ledger is
-   * kernel-owned: the model's write channel is for artifacts it derived, and a
-   * ruling must never be one of those.
-   */
-  disposers.push(registry.register({
-    name: 'ros-rule',
-    description: '人类记一条裁决：/ros-rule <一句话>。逐字写进 rulings/rulings.yaml，id 自增。撤回一条：/ros-rule drop <裁决 id> <理由>。',
-    input: { hint: '一句可执行的话（原话会被逐字记录）' },
-    async handler(invocation) {
-      const quote = invocation.rawInput.trim()
-      // 撤回一条裁决：规则只为事故而写，事故不会再来时规则就该退休。
-      // 只有人能说"它不会再发生了"，所以这是命令而不是工具。
-      const drop = /^drop\s+(r-\d{1,6})\s+(.+)$/i.exec(quote)
-      if (drop !== null) {
-        let target
+  for (const [name, description] of [
+    ['ros-rule','只读查看研究者要求。可输入“历史”查看变更。'],
+    ['ros-add-rule','新增一条研究者要求。可直接附上本人原话。'],
+    ['ros-edit-rule','选择要求原文，修改并确认。旧版本保留。'],
+    ['ros-drop-rule','选择要求原文并说明撤回原因。'],
+  ] as const) {
+    disposers.push(registry.register({
+      name, description, input:{hint:description},
+      async handler(invocation) {
         try {
-          target = await host.resolveTarget(invocation.agent.id)
-        } catch (error) {
-          return { kind: 'error', text: targetErrorText(error) }
-        }
-        try {
-          const dropped = await dropRuling(target.root, drop[1] ?? '', drop[2] ?? '')
-          await appendEvent(target.root, {
-            type: 'ruling.drop',
-            actor: 'human',
-            project: target.entry.id,
-            generated: [RULINGS_PATH],
-            data: { id: dropped.id, reason: dropped.reason },
-          }).catch(() => undefined)
-          return {
-            kind: 'success',
-            text: [
-              `已撤回裁决 ${dropped.id}：${dropped.reason}`,
-              '账上行不删，只标 dropped；它的 check 不再要求满足。',
-              '它管的那组审计规则现在没有出处了：下一次审计会报 rule.dropped.uncovered，把那几组规则删掉，或让一条现役裁决接管。',
-            ].join('\n'),
-          }
-        } catch (error) {
-          return { kind: 'error', text: `撤回失败：${error instanceof Error ? error.message : String(error)}` }
-        }
-      }
-      if (quote === '') {
-        return {
-          kind: 'error',
-          text: [
-            '用法：/ros-rule <一句话>',
-            '例：/ros-rule 只用公开数据集，不碰需要申请的数据',
-            '撤回一条：/ros-rule drop r-003 那条约束要申请的数据源已经不用了',
-            '原话会被逐字记住：这一句既是 quote，也是 rule。人可以之后在文件里把它改成更好检查的写法。',
-          ].join('\n'),
-        }
-      }
-      let target
-      try {
-        target = await host.resolveTarget(invocation.agent.id)
-      } catch (error) {
-        return { kind: 'error', text: targetErrorText(error) }
-      }
-      try {
-        const ruling = await appendRuling(target.root, target.entry.id, quote)
-        await appendEvent(target.root, {
-          type: 'ruling.add',
-          actor: 'human',
-          project: target.entry.id,
-          generated: [RULINGS_PATH],
-          data: { id: ruling.id, total: ruling.total },
-        }).catch(() => undefined)
-        return {
-          kind: 'success',
-          text: [
-            `已记入裁决 ${ruling.id}：${quote}`,
-            `文件：${RULINGS_PATH}（第 ${String(ruling.total)} 条）· scope=global · check=manual（ref 待补）`,
-            '人可以随时在文件里改 rule 的写法，或把 check 指到一条审计规则；旧行不删。',
-          ].join('\n'),
-        }
-      } catch (error) {
-        return { kind: 'error', text: `写入裁决账失败：${error instanceof Error ? error.message : String(error)}` }
-      }
-    },
-  }))
+          const target = await host.resolveTarget(invocation.agent.id)
+          const text = await requirements(target, name, invocation.rawInput.trim(), questions(invocation))
+          return {kind:'success', text}
+        } catch (e) { return {kind:'error', text:errorText(e)} }
+      },
+    }))
+  }
 
   // ── the identity verbs: adopt / rename / move / rebuild ───────────────────
   // These four change where a project lives, what it is called, or whether an
@@ -1437,6 +1328,10 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
     } catch (error) {
       return { kind: 'error', text: `文件已改名，但登记表没写成：${errorText(error)}。改 .research-os/registry.yaml 的 id 与 root 后重试` }
     }
+    if (from === to) {
+      await noteLedger(info.absolute,{type:'project.rename',actor:'human',project:to,data:{from,to,title}})
+      return {kind:'success',text:'标题已改为“'+title+'”。项目目录保持不变。'}
+    }
     const adoption = await moveAdoptionRecord(workspace.path, from, to)
     const selection = await readSelection(workspace.path)
     const selected = selection?.project === from
@@ -1483,7 +1378,7 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
    */
   const moveProjectVerb = async (host: CommandHost, agentId: string, input: string): Promise<CommandResult> => {
     const { head: id, rest: afterId } = firstToken(input)
-    const { head: dir } = firstToken(afterId)
+    const dir = afterId.trim()
     if (id === '' || dir === '') return { kind: 'error', text: usage }
     if (!isProjectId(id)) return { kind: 'error', text: `项目 id 非法："${id}"。只允许小写字母、数字与连字符。` }
     const workspace = await host.resolveWorkspace(agentId)
@@ -1528,7 +1423,7 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
   const adoptProject = async (host: CommandHost, invocation: CommandInvocation, input: string): Promise<CommandResult> => {
     const agentId = invocation.agent.id
     const { head: id, rest: afterId } = firstToken(input)
-    const { head: dir, rest: afterDir } = firstToken(afterId)
+    const { head: dir, rest: afterDir } = pathAndTitle(afterId)
     if (id === '' || dir === '') return { kind: 'error', text: usage }
     if (!isProjectId(id)) return { kind: 'error', text: `项目 id 非法："${id}"。只允许小写字母、数字与连字符，例如 agent-guard。` }
     const title = afterDir.trim()
@@ -1547,10 +1442,10 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
       return { kind: 'error', text: errorText(error) }
     }
     if (!info.exists) {
-      return { kind: 'error', text: `目录不存在：${info.root}。新目录用 /ros-project new ${id} ${dir}${title === '' ? '' : ` ${title}`}` }
+      return { kind: 'error', text: `目录不存在：${info.root}。新目录用 /ros-new` }
     }
     if (info.empty) {
-      return { kind: 'error', text: `目录是空的：${info.root}。空目录用 /ros-project new 建新项目，adopt 只接手已有内容的目录` }
+      return { kind: 'error', text: `目录是空的：${info.root}。空目录用 /ros-new 建新项目，/ros-adopt 只接手已有内容的目录` }
     }
 
     const scan = await scanProject(workspace.path, info.root)
@@ -1655,9 +1550,11 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
    * `plan.md`, files the data, retires what died. Files are still not moved by
    * the kernel: `adopt` owns copying, `rebuild` owns reading.
    */
-  const rebuildProject = async (host: CommandHost, invocation: CommandInvocation, input: string): Promise<CommandResult> => {
+  const rebuildProject = async (host: CommandHost, invocation: CommandInvocation, input: string, repairOnly = false): Promise<CommandResult> => {
     const agentId = invocation.agent.id
-    const { head: id, rest: mode } = firstToken(input)
+    const { head: id, rest: requested } = firstToken(input)
+    if (requested === '--repair') repairOnly = true
+    const mode = repairOnly ? '' : requested
     if (mode && mode !== '--preview' && mode !== '--rewrite') {
       return {kind:'error', text:'用法 /ros-project rebuild <id> [--preview 或 --rewrite]。没有修改项目。'}
     }
@@ -1689,7 +1586,7 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
         const report = await inspectRebuild(info.absolute)
         const summary = rebuildSummary(report.summary)
         if (mode === '--preview') return {kind:'success',text:'只读预览 · '+entry.id+'\n'+summary+
-          '\n确认后由人输入 /ros-project rebuild '+entry.id+' --rewrite'}
+          '\n未修改项目。'}
         if (entry.lifecycle !== 'active') return {kind:'error',text:'请先完成项目接管，再改写活动文档。'}
         const backup = await backupRebuild(info.absolute,entry.id,report)
         const updated = await refreshGuides(info.absolute,backup)
@@ -1770,6 +1667,7 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
       lines.push(`没有归处的文件（这一回合会读它们，不会删）：${check.unmapped.slice(0, 6).join('、')}${check.unmapped.length > 6 ? ' 等' : ''}`)
     }
     lines.push('内核这一半到此为止：目录、阶段名、两本账已就位，结论一个字没动，也没有拿模板冒充方案。')
+    if (repairOnly) return { kind:'success', text:'结构检查与修复完成。未启动文稿整理。\n'+lines.slice(0,-1).join('\n') }
     await startRebuildTurn(invocation, workspace, entry, '重建', check.unmapped, lines)
     return { kind: 'success' }
   }
@@ -1782,13 +1680,16 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
    * the gated `.research-os/` surface. Without this command there is no legal
    * way to start a real project at all.
    */
-  disposers.push(registry.register({
+  const projectCommand: CommandDefinition = {
     name: 'ros-project',
-    description: '登记、接管、改名、搬迁、重建或删除项目：new / adopt / rename / move / rebuild / remove',
-    input: { hint: 'new my-proj projects/my-proj 我的课题 · rename my-proj agent-guard · rebuild agent-guard' },
+    description: '项目列表和管理导航。旧版带参数命令仍可使用。',
+    input: { hint:'留空查看项目和独立命令' },
     async handler(invocation) {
       const { head: verb, rest: afterVerb } = firstToken(invocation.rawInput)
-      if (verb === '') return { kind: 'error', text: usage }
+      if (verb === '') {
+        const list = await useCommand.handler({...invocation,ask:undefined})
+        return {kind:'success', text:[list.text,...navigation.split('\n').slice(-2)].join('\n')}
+      }
       if (verb === 'rename') return await renameProject(host, invocation.agent.id, afterVerb)
       if (verb === 'move') return await moveProjectVerb(host, invocation.agent.id, afterVerb)
       if (verb === 'adopt') return await adoptProject(host, invocation, afterVerb)
@@ -1835,7 +1736,7 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
         return { kind: 'error', text: `只支持 new、adopt、rename、move、rebuild、remove。\n${usage}` }
       }
       const { head: id, rest: afterId } = firstToken(afterVerb)
-      const { head: dir, rest: afterDir } = firstToken(afterId)
+      const { head: dir, rest: afterDir } = pathAndTitle(afterId)
       if (!isProjectId(id)) {
         return { kind: 'error', text: `项目 id 非法："${id}"。只允许小写字母、数字与连字符，例如 agent-guard。` }
       }
@@ -1870,6 +1771,7 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
         }
       }
 
+      if (info.exists && (await readdir(info.absolute)).length) return {kind:'error',text:'目录已有内容，请用 /ros-adopt 接管。'}
       const title = afterDir.trim() === '' ? id : afterDir.trim()
       try {
         await ensureScaffold(info.absolute, { id, title })
@@ -1907,7 +1809,77 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
         ].join('\n'),
       }
     },
-  }))
+  }
+  disposers.push(registry.register(projectCommand))
+
+  const projectActions = {
+    'ros-new':'新建项目', 'ros-adopt':'接管已有目录', 'ros-rebuild':'预览并选择整理范围',
+    'ros-rename':'修改当前项目的标题', 'ros-move':'搬迁当前项目', 'ros-remove':'删除当前项目及目录',
+  } as const
+  for (const name of Object.keys(projectActions) as (keyof typeof projectActions)[]) {
+    const description = projectActions[name]
+    disposers.push(registry.register({
+      name, description, input:{hint:'可省略，按会话提示选择'},
+      async handler(invocation) {
+        try {
+          const ask = questions(invocation)
+          const arg = invocation.rawInput.trim()
+          const submit = (line: string) => projectCommand.handler({...invocation, rawInput:line})
+          const confirm = async (detail: string) => {
+            const yes = '确认' + description
+            if (await ask(detail,['取消',yes]) !== yes) throw Error('已取消，项目未变。')
+          }
+          if (name === 'ros-new' || name === 'ros-adopt') {
+            const adopt = name === 'ros-adopt'
+            const workspace = await host.resolveWorkspace(invocation.agent.id)
+            const title = (arg || await ask('项目名称是什么？')).trim()
+            if (/[\r\n]/.test(title)) throw Error('项目名称请写在一行。')
+            const slug = title.toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,48).replace(/^-|-$/g,'')
+            const id = slug || 'project-' + createHash('sha256').update(title).digest('hex').slice(0,10)
+            const folder = /^[\p{L}\p{N} _-]+$/u.test(title) && /[^\x00-\x7f]/.test(title) ? title : id
+            const suggested = 'research/' + folder
+            const choose = adopt ? '' : await ask('在哪里新建“'+title+'”？',[suggested,'自选目录','取消'])
+            if (choose === '取消') throw Error('已取消，项目未变。')
+            const dir = choose === suggested ? suggested : (await ask(adopt ? '要接管哪个已有目录？请填写工作区内的相对路径。' : '请填写工作区内的新目录。')).trim()
+            const info = await normalizeProjectRoot(workspace.path,dir)
+            if (!adopt && info.exists && (await readdir(info.absolute)).length) throw Error('目录已有内容，请用 /ros-adopt 接管。')
+            const priorId = adopt && info.exists ? (await readProjectYaml(info.absolute))?.id : undefined
+            await confirm(description+' · '+title+'\n'+info.absolute)
+            if ((await host.resolveWorkspace(invocation.agent.id)).path !== workspace.path) throw Error('工作区已变化，请重新发起。')
+            return submit([adopt?'adopt':'new',typeof priorId==='string' && isProjectId(priorId)?priorId:id,JSON.stringify(dir),title].join(' '))
+          }
+          const {entry,root,workspace} = await host.resolveTarget(invocation.agent.id)
+          const checkTarget = async () => {
+            const current = await host.resolveTarget(invocation.agent.id)
+            if (current.workspace.path !== workspace.path || current.entry.id !== entry.id ||
+                current.root !== root || current.entry.title !== entry.title) {
+              throw Error('当前项目已变化。请重新核对项目后操作。')
+            }
+          }
+          const display = (entry.title || entry.id)+'\n'+root
+          if (name === 'ros-rebuild') {
+            const preview = await rebuildProject(host, invocation, entry.id+' --preview')
+            if (preview.kind==='error' || !invocation.ask || /仅看|预览|只读|preview/i.test(arg)) return preview
+            const choice = await ask(display+'\n'+preview.text,['仅预览','只修复结构','整理历史材料','改写活动文稿'])
+            if (choice==='仅预览') return preview
+            await checkTarget()
+            return rebuildProject(host, invocation,entry.id+(choice==='改写活动文稿'?' --rewrite':''),choice==='只修复结构')
+          }
+          if (name === 'ros-remove') {
+            await confirm('将永久删除整个项目目录和登记记录。\n'+display)
+            await checkTarget()
+            return submit('remove '+entry.id)
+          }
+          const rename = name === 'ros-rename'
+          const value = (arg || await ask(rename?'新标题是什么？':'要移到工作区内哪个相对目录？')).trim()
+          if (/[\r\n]/.test(value)) throw Error('请写在一行。')
+          await confirm(display+'\n'+(rename?'新标题：':'新目录：')+value)
+          await checkTarget()
+          return submit(rename?'rename '+entry.id+' '+entry.id+' '+value:'move '+entry.id+' '+value)
+        } catch (e) { return {kind:'error',text:errorText(e)} }
+      },
+    }))
+  }
 
   return disposers
 }

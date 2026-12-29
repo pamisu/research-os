@@ -31,6 +31,7 @@ export interface Ruling {
         readonly reason: string;
     };
     readonly supersededBy?: string;
+    readonly source?: string;
 }
 export declare function isActiveRuling(ruling: Ruling): boolean;
 export declare function permitsSeeds(ledger: RulingLedger, permit: unknown, experiment: string, count: number): boolean;

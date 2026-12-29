@@ -49,4 +49,4 @@
 ## 参考
 步骤里必读：`../references/ros-voice.md`（动笔前先想清读者需要的背景）、`ros-question-candidates.md`（第 6 步）、`ros-method-candidates.md`（第 8 步）。
 其余按需读：`ros-landscape.md`、`ros-plan-write.md`、`ros-claims.md`。
-`/ros-project rebuild` 起的那一回合读 `ros-rebuild.md`：按它把旧方案、方法长文里的内容归位，不生成占位骨架。
+`/ros-rebuild` 起的那一回合读 `ros-rebuild.md`：按它把旧方案、方法长文里的内容归位，不生成占位骨架。

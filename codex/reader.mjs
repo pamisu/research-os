@@ -2789,7 +2789,7 @@ async function readEvents(root, limit = 60) {
 const PLAN_PATH = "plan.md";
 const RULINGS_PATH = "rulings/rulings.yaml";
 function isActiveRuling(ruling) {
-	return ruling.dropped === void 0 && !ruling.supersededBy;
+	return ruling.dropped === void 0 && !ruling.supersededBy && ruling.source !== "back";
 }
 function isRecord(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -2824,6 +2824,7 @@ function parseRulings(data) {
 		out.push({
 			id,
 			quote: text(raw.quote),
+			...text(raw.source) ? { source: text(raw.source) } : {},
 			rule: text(raw.rule),
 			checkKind: kind,
 			checkRef: text(check.ref),
@@ -3817,7 +3818,9 @@ async function overview(root, since, experimentId, pointer, methods) {
 		}))
 	};
 	const decisions = await get("rulings/rulings.yaml") ? await readRulings(root) : null;
-	const h = (await get("handoff.md") ? await readHandoff(root) : null)?.handoff;
+	const session = await get("handoff.md") ? await readHandoff(root) : null;
+	if (decisions?.rulings.some((r) => r.source === "back" && !r.dropped && !r.supersededBy)) warnings.push("有旧版回退记录待本人核对。请用 ros-rule 查看原话，不沿用旧版派生约束。");
+	const h = session?.handoff;
 	if (!decisions?.present || decisions.parseErrors) warnings.push("裁决记录缺失或无法解析");
 	if (!h) warnings.push("交接缺失或无法解析");
 	const age = h && handoffAge(h, {
@@ -3848,9 +3851,9 @@ async function overview(root, since, experimentId, pointer, methods) {
 			problem: excerpt(front.data.problem),
 			claim: excerpt(front.data.claim)
 		},
-		[RULINGS_PATH]: decisions && decisions.rulings.filter(isActiveRuling).slice(-3).map((r) => ({
-			id: r.id,
-			quote: excerpt(r.quote)
+		[RULINGS_PATH]: decisions && decisions.rulings.filter(isActiveRuling).map((r) => ({
+			scope: r.scope,
+			quote: r.quote
 		})),
 		[HANDOFF_PATH]: h ? {
 			at: h.at,

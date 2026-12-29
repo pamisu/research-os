@@ -52,10 +52,11 @@ export interface Ruling {
   /** Set when the human retires the rule itself: the accident it answered is gone. */
   readonly dropped?: { readonly at: string; readonly reason: string }
   readonly supersededBy?: string
+  readonly source?: string
 }
 
 export function isActiveRuling(ruling: Ruling): boolean {
-  return ruling.dropped === undefined && !ruling.supersededBy
+  return ruling.dropped === undefined && !ruling.supersededBy && ruling.source !== 'back'
 }
 
 export function permitsSeeds(ledger: RulingLedger, permit: unknown, experiment: string, count: number): boolean {
@@ -190,6 +191,7 @@ function parseRulings(data: unknown): Ruling[] {
     out.push({
       id,
       quote: text(raw.quote),
+      ...(text(raw.source) ? {source:text(raw.source)} : {}),
       rule: text(raw.rule),
       checkKind: kind,
       checkRef: text(check.ref),

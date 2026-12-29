@@ -27,6 +27,7 @@ export const NOTICE_COMMANDS: readonly string[] = [
   'ros-pass',
   'ros-back',
   'ros-rule',
+  'ros','ros-add-rule','ros-edit-rule','ros-drop-rule','ros-new','ros-adopt','ros-rebuild','ros-rename','ros-move','ros-remove',
   'ros-use',
   'ros-project',
   'ros-doctor',

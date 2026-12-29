@@ -1,9 +1,19 @@
+/**
+ * Session commands.
+ *
+ * A slash command handler runs in the host when the human presses enter, so a
+ * model cannot invoke one. That is the whole trust story: the framework write
+ * channel opens because a command handler ran, never because a message says so.
+ *
+ * The human-only handlers never borrow a model turn to collect a decision.
+ */
+import { type Ask } from './requirements.js';
 import type { ProjectEntry } from '../registry.js';
 import type { ProjectContext } from '../kernel/context.js';
 import type { Stage } from '../kernel/stage.js';
 export declare const STAGE_SKILLS: Readonly<Record<Stage, string>>;
 /** Every command this plugin registers. */
-export declare const COMMAND_NAMES: readonly ["ros", "ros-frame", "ros-prove", "ros-present", "ros-review", "ros-session", "ros-check", "ros-pass", "ros-back", "ros-rule", "ros-project", "ros-next", "ros-enable", "ros-disable", "ros-doctor", "ros-use"];
+export declare const COMMAND_NAMES: readonly ["ros", "ros-frame", "ros-prove", "ros-present", "ros-review", "ros-session", "ros-save", "ros-check", "ros-pass", "ros-back", "ros-rule", "ros-add-rule", "ros-edit-rule", "ros-drop-rule", "ros-new", "ros-adopt", "ros-rebuild", "ros-rename", "ros-move", "ros-remove", "ros-project", "ros-next", "ros-enable", "ros-disable", "ros-doctor", "ros-use"];
 export type CommandName = typeof COMMAND_NAMES[number];
 /**
  * The authority class every command arms, in one table.
@@ -18,15 +28,8 @@ export type CommandName = typeof COMMAND_NAMES[number];
  *   human     no turn is armed; the handler itself is the action
  */
 export declare const COMMAND_AUTHORITY: Readonly<Record<CommandName, 'read' | 'stage' | 'maintain' | 'human'>>;
-/**
- * Which skill `/ros <text>` should arm.
- *
- * A permit names one skill, and the artifact write must match it, so the router
- * cannot arm `ros` and then have a stage skill write: the write would be refused.
- * Two rules, in order: an explicitly named skill wins, otherwise the current
- * stage decides — which is the same answer `nextAction` gives.
- */
-export declare function resolveRouterSkill(rawInput: string, stage: Stage): string;
+/** A navigation question can open only a read-only discussion. */
+export declare function resolveRouterSkill(rawInput: string, _stage: Stage): string;
 /** Commands that arm the write channel; the human-authority ones do not. */
 export declare const SKILL_COMMANDS: Readonly<Record<string, string>>;
 export interface CommandResult {
@@ -39,6 +42,8 @@ export interface CommandInvocation {
         readonly id: string;
         followup(message: unknown): void;
     };
+    readonly ask?: Ask;
+    readonly signal?: AbortSignal;
     readonly rawInput: string;
 }
 export interface CommandDefinition {

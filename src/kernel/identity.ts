@@ -206,6 +206,7 @@ export async function renameIdentity(
 ): Promise<IdentityRename> {
   const rewritten: string[] = []
   const projectYaml = await rewriteProjectYaml(root, from, to, title)
+  if (from === to) return {from,to,files:[],projectYaml,title:title ?? null,mentions:[],scanTruncated:false}
   const pattern = projectFieldPattern(from)
   const candidates: string[] = [...PROJECT_FIELD_FILES]
   try {

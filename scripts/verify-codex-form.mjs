@@ -12,12 +12,12 @@ import { writeRegistry } from '../lib/types/registry.js'
 
 async function check(policy, extension, sandbox, expected) {
   const dir = mkdtempSync(join(tmpdir(), 'ros-host-'))
-  const root = join(dir, 'prove-ready')
+  const root = join(dir, 'frame-ready')
   const read = path => readFileSync(join(root, path), 'utf8')
-  cpSync('evals/fixtures/prove-ready', root, {recursive:true})
+  cpSync('evals/fixtures/frame-ready', root, {recursive:true})
   const original = read('rulings/rulings.yaml')
   const project = read('project.yaml')
-  await writeRegistry(dir, [{id:'prove-ready', root:'prove-ready', lifecycle:'active'}])
+  await writeRegistry(dir, [{id:'frame-ready', root:'frame-ready', lifecycle:'active'}])
   const plugin = resolve(process.env.ROS_TEST_PLUGIN_DIR || 'codex')
   writeFileSync(join(dir, 'config.toml'), `[mcp_servers.research_os]
 command = ${JSON.stringify(process.execPath)}
@@ -47,13 +47,14 @@ trust_level = "trusted"
       if (m.error) throw Error(JSON.stringify(m.error))
       if (m.method && m.id != null) {
         assert.equal(m.method,'mcpServer/elicitation/request')
-        assert.ok(m.params.message.includes('prove-ready'))
+        if (!forms) assert.ok(m.params.message.includes(root))
         forms++
         const result = expected==='probe' ? {action:'accept',content:{choice:'仅检查会话表单'}}
-          : expected==='submit' ? {action:'accept',content:forms===1
-          ? {choice:'记录裁决',note:'临时项目表单测试'}
-          : {choice:'撤回裁决',ruling_id:load(read('rulings/rulings.yaml')).rulings.at(-1).id,note:'临时项目测试结束'}}
-          : {action:'cancel'}
+          : expected==='submit' ? {action:'accept',content:[
+            {choice:'新增要求',note:'临时项目表单测试'},
+            {choice:'撤回要求'}, {choice:'【全项目】临时项目表单测试'},
+            {choice:'临时项目测试结束'}, {choice:'确认撤回'},
+          ][forms-1]} : {action:'cancel'}
         send({id:m.id,result})
         continue
       }
@@ -77,7 +78,7 @@ trust_level = "trusted"
             call(4)
             continue
           }
-          assert.equal(forms,2)
+          assert.equal(forms,5)
           assert.equal(row.dropped.reason,'临时项目测试结束')
           const events=read('ledger/events.jsonl').trim().split('\n').map(JSON.parse)
           assert.deepEqual(events.slice(-2).map(e=>[e.type,e.actor]),[['ruling.add','human'],['ruling.drop','human']])

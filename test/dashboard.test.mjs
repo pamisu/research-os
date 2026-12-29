@@ -134,7 +134,7 @@ test('status bar, relation graph and the three ledger panels render without a br
   // A project that never migrated says so instead of showing an empty ledger.
   assert.match(
     renderToStaticMarkup(createElement(LessonsPanel, { lessons: { count: 0, items: [], legacy: true } })),
-    /ros-project rebuild/,
+    /ros-rebuild/,
   )
 
   // Comparison coverage: one badge per slot the stage has to argue about, and

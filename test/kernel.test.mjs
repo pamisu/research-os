@@ -509,7 +509,7 @@ rejections:
     assert.equal(ledger.lessons[0]?.cite, 'R-001')
     // The gate stays readable: a migration debt is a warning, not a wall.
     const gate = await checkStage(root, 'frame')
-    assert.ok(gate.warnings.some((warning) => /\/ros-project rebuild/.test(warning)), gate.warnings.join('|'))
+    assert.ok(gate.warnings.some((warning) => /\/ros-rebuild/.test(warning)), gate.warnings.join('|'))
   } finally {
     await rm(ws, { recursive: true, force: true })
   }

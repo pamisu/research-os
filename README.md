@@ -40,7 +40,7 @@ profile 记的是 `git+https://…#<commit>`，仓库公开，换一台机器不
 ## 上手
 
 ```text
-/ros-project new my-proj projects/my-proj 我的课题   # 建项目，写进工作区注册表
+/ros-new 我的课题                      # 确认项目目录
 /ros-frame                            # 立题段：调研、缺口、方案、主张
 /ros-pass                             # 人看完立题结论，放行
 /ros-prove                            # 实证段：预注册、跑、判、冻结数字
@@ -48,28 +48,28 @@ profile 记的是 `git+https://…#<commit>`，仓库公开，换一台机器不
 /ros-present                          # 成稿段：大纲、逐节写、评审回应
 ```
 
-卡住了敲 `/ros-next` 讨论可选方向。想核对数字和文字敲 `/ros-check`。
+卡住了敲 `/ros-next` 讨论可选方向。想核对文字敲 `/ros-check`。
 想看插件自己的状态敲 `/ros-doctor`。
 
 ## 命令
 
-| 命令 | 作用 |
-|---|---|
-| `/ros` | 打印入口与当前项目 |
-| `/ros-frame` | 立题段：调研、缺口、查新、方案与主张 |
-| `/ros-prove` | 实证段：预注册、跑、结果、判决、冻结 |
-| `/ros-present` | 成稿段：大纲、逐节写、对照、评审回应 |
-| `/ros-review` | 跨阶段反方评审：claim–evidence 链、引用、复现 |
-| `/ros-session` | 会话交接：写 `handoff.md` 或接手上一轮 |
-| `/ros-check` | 人读文字体检：文风、术语、句长，只报告不改 |
-| `/ros-pass` | 人的动作：门禁绿了才放行到下一段 |
-| `/ros-back` | 人的动作：带理由回退阶段；不改方案版本 |
-| `/ros-rule` | 把人的一句话原样记进裁决账 |
-| `/ros-project` | 项目：`new` / `adopt` / `rename` / `move` / `rebuild` / `remove` |
-| `/ros-next` | 只读讨论下一步。可以问操作命令，也可以比较不同研究方向 |
-| `/ros-use` | 切换当前项目 |
-| `/ros-enable` / `/ros-disable` | 工作区级暂停与恢复 |
-| `/ros-doctor` | 只查不改：骨架、旧阶段名与旧账迁移、门禁缺什么、哪些产物待重签、哪些证据基于旧版方案 |
+**先选动作，再说任务。** 普通聊天只用于讨论。想接手就选 `ros-session`，要保存时另选 `ros-save`。在 Codex 技能菜单搜索名称，或输入 `$research-os:ros-session`。DSH 在会话输入 `/ros-session`。忘记名称时用 `ros` 查看分组导航。
+
+| 想做什么 | DSH 命令 | 这一步会做什么 |
+|---|---|---|
+| 导航或提问 | `/ros` | 空输入显示导航，附上问题只读讨论 |
+| 接手与保存 | `/ros-session`、`/ros-save` | 接手时只读，保存只写交接 |
+| 立题、实证、成稿 | `/ros-frame`、`/ros-prove`、`/ros-present` | 只执行点名的研究任务 |
+| 审查与讨论 | `/ros-review`、`/ros-check`、`/ros-next` | 分别做学术评审、只读文字检查、只读讨论下一步 |
+| 研究者要求 | `/ros-rule`、`/ros-add-rule`、`/ros-edit-rule`、`/ros-drop-rule` | 查看、新增、修改、撤回。修改与撤回按原文选择 |
+| 阶段 | `/ros-pass`、`/ros-back` | 由本人推进或回退，回退理由只记入阶段事件 |
+| 项目列表与选择 | `/ros-project`、`/ros-use` | 列出项目，按名称和目录选择 |
+| 新建与接管 | `/ros-new`、`/ros-adopt` | 新建空项目或将已有材料接入工作区 |
+| 整理 | `/ros-doctor`、`/ros-rebuild` | 只读体检，或先预览再选择整理范围 |
+| 管理 | `/ros-rename`、`/ros-move`、`/ros-remove` | 修改标题、搬迁目录、永久删除项目。先核对当前目录 |
+| DSH 工作区 | `/ros-disable`、`/ros-enable` | 暂停或恢复 DSH 工作区的拦截与提示 |
+
+**旧命令迁移。** `/ros-session 记录` 和 `/ros-rule 一句话` 现在只读。请分别改用 `/ros-save` 和 `/ros-add-rule`。查看历史可输入 `/ros-rule 历史`。DSH 旧版 `/ros-project` 带参数写法仍可执行，旧删除命令会直接删除指定目录。日常使用推荐上表的独立入口。
 
 ## 仓库结构
 

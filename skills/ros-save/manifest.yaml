@@ -1,0 +1,22 @@
+name: ros-save
+version: 1.0.0
+kind: primary
+description: 只保存当前项目的正式交接。
+when_to_use: 本人显式调用 /ros-save 时。
+stage: any
+intents: [保存交接, 收工]
+requires: [project]
+delegates:
+  - ros-handoff
+  - ros-voice
+outputs:
+  - path: handoff.md
+    schema: handoff/v1
+decisions: []
+forbid:
+  - 改研究结论（判决、冻结表、主张状态）
+  - 替人做决定：等人定的写进悬而未决
+  - 把聊天记录当唯一依据：接手要先回文件核对
+invocation:
+  user: true
+  model: false

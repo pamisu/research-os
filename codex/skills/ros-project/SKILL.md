@@ -1,8 +1,6 @@
 ---
 name: ros-project
-description: 用 Research OS 新建项目、接管已有目录、修复结构、检查项目、推进或回退阶段、记录或撤回研究者裁决。在 Codex 内完成。
+description: 查看工作区的项目列表和管理入口。只读。
 ---
 
-读插件根目录的 OPERATIONS.md（本技能目录上两级）。先区分工作区与项目。新建和接管前核对项目编号、工作区和相对目录，说明原文件怎样保留。接管后用 ros-rebuild 整理材料。已登记项目直接用 doctor。用户问能否推进时先解释缺项，要求执行时用 research_decide 让研究者在会话里选择，原话由本人填写。
-
-回退理由只记入阶段事件。撤回裁决时由研究者选择撤回，分别填写编号和理由。表单返回 decline 或 cancel 时说明未收到决定，项目未变。未见表单时请研究者在 Codex 主会话使用按需审批（`on-request`）。等研究者明确要求后再发起，聊天答复不能替代表单。仅测试时由本人选择“仅检查会话表单”。不得修改宿主策略。
+插件根目录在本技能目录上两级。用 `node "<插件根>/runtime/ros.mjs" "<目录>" projects` 列出项目。目录可为工作区或已登记的项目。按名称和阶段展示，重名时附目录。列出 ros-use、ros-new、ros-adopt、ros-rename、ros-move、ros-rebuild、ros-remove、ros-doctor，等待研究者显式选择。

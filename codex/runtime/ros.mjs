@@ -3358,7 +3358,7 @@ const PROJECT_README_TEXT = `# 这个目录是一个科研项目（Research OS�
 |---|---|---|
 | \`project.yaml\` | 项目身份与当前阶段（\`stage\`） | **只能由人**：\`/ros-pass\`、\`/ros-back\` |
 | \`plan.md\` | 唯一的活动方案，带 \`version\`：缺口、洞察、挑战与组件、反例、对照、判据与预算、风险。只写当前这条路线，没有历史节 | 启用时由技能写（\`/ros-frame\`），每改一版 \`version\` 加一 |
-| \`handoff.md\` | 会话交接：现在在哪、下一步做什么、哪里还没定。给下一个会话（或下一个模型）接着干；每个阶段门禁都要求它存在且不落后 | 技能写（\`/ros-session\`），任何阶段都写同一份 |
+| \`handoff.md\` | 会话交接：现在在哪、下一步做什么、哪里还没定。给下一个会话（或下一个模型）接着干；每个阶段门禁都要求它存在且不落后 | 技能写（\`/ros-save\`），任何阶段都写同一份 |
 | \`rulings/\` | \`rulings.yaml\`：人说过的话，逐字，每条带一个检查方式；只增不删 | 技能按人原话转录，人可改 |
 | \`lessons/\` | \`lessons.yaml\`：每条被放弃的路线一行（route / why / cite / revive_if / salvaged）；产物已删，不是归档区 | 由 \`research_retire\` 写 |
 | \`comparisons/\` | 对照卡：常见做法 vs 优秀做法，各带原文一句；\`_targets.yaml\` 固定三篇对照工作 | 启用时由技能写 |
@@ -3386,8 +3386,8 @@ const PROJECT_README_TEXT = `# 这个目录是一个科研项目（Research OS�
 5. 讨论方向时比较可行的做法和代价，说明推荐理由，由研究者决定。操作问题直接答。
 
 > 如果侧栏的 Research OS 是**灰点或黄点**，说明这个工作区没启用、或被人暂停了：此刻没有任何拦截，
-> 你可以直接读写任何文件。恢复拦截由人类敲 \`/ros-enable\`（未启用的目录敲 \`/ros-project new …\`）。
-（未启用的目录敲 \`/ros-project new …\`）。
+> 你可以直接读写任何文件。恢复拦截由人类敲 \`/ros-enable\`（未启用的目录敲 \`/ros-new\`）。
+（未启用的目录敲 \`/ros-new\`）。
 `;
 /**
 * A path the caller asked for that cannot be served.
@@ -6795,7 +6795,11 @@ function stageOrder(stage) {
 * refuse a turn armed by a read-only skill, so the rule is enforced by the
 * kernel rather than by the skill body.
 */
-const READ_ONLY_SKILLS = /* @__PURE__ */ new Set(["ros-next", "ros-check"]);
+const READ_ONLY_SKILLS = /* @__PURE__ */ new Set([
+	"ros-next",
+	"ros-check",
+	"ros-session"
+]);
 function isReadOnlySkill(name) {
 	return READ_ONLY_SKILLS.has(name);
 }
@@ -7015,7 +7019,7 @@ const LEGACY_REJECTIONS_PATH = "rejections/rejections.yaml";
 const COMPARISONS_DIR = "comparisons";
 const TARGETS_PATH = "comparisons/_targets.yaml";
 function isActiveRuling(ruling) {
-	return ruling.dropped === void 0 && !ruling.supersededBy;
+	return ruling.dropped === void 0 && !ruling.supersededBy && ruling.source !== "back";
 }
 function permitsSeeds(ledger, permit, experiment, count) {
 	if (typeof permit !== "string" || !permit.trim()) return false;
@@ -7081,6 +7085,7 @@ function parseRulings(data) {
 		out.push({
 			id,
 			quote: text$2(raw.quote),
+			...text$2(raw.source) ? { source: text$2(raw.source) } : {},
 			rule: text$2(raw.rule),
 			checkKind: kind,
 			checkRef: text$2(check.ref),
@@ -7987,7 +7992,7 @@ function renderHandoffBrief(view) {
 }
 /** The one line a project without a handoff gets, instead of four. */
 function noHandoffLine() {
-	return "handoff=(无)：这个项目还没有会话交接。收工前让人敲 /ros-session 记一份，下一个会话的开工简报会带上它。";
+	return "handoff=(无)：这个项目还没有会话交接。收工前让人敲 /ros-save 记一份，下一个会话的开工简报会带上它。";
 }
 /** Shared on-demand procedure documents, outside any skill directory. */
 const REFERENCES_DIR = "references";
@@ -8125,9 +8130,9 @@ function loadOne(root, name, errors) {
 }
 function validateCatalog(skills, errors) {
 	const human = [...skills.values()].filter((skill) => skill.invocation.user).sort((left, right) => KIND_ORDER[left.kind] - KIND_ORDER[right.kind] || STAGE_ORDER[left.stage] - STAGE_ORDER[right.stage] || left.name.localeCompare(right.name));
-	if (human.length > 7) errors.push({
+	if (human.length > 8) errors.push({
 		skill: "(catalog)",
-		reason: `人类可见 skill 超过 ${String(7)} 个（${String(human.length)}）`
+		reason: `人类可见 skill 超过 ${String(8)} 个（${String(human.length)}）`
 	});
 	for (const stage of [
 		"frame",
@@ -8573,11 +8578,11 @@ async function auditProject(root, input) {
 			events: events.events,
 			total: events.total
 		});
-		if (age.stale) errors.push(makeIssue("handoff.stale", "error", `交接已经落后：${age.reasons.join("；")}`, [HANDOFF_PATH], "handoff", "收工前用 /ros-session 重写一份；下一个会话开工先读它，读到的必须是现在"));
-	} else if (events.total >= 30) warnings.push(makeIssue("handoff.missing", "warning", `项目已经有 ${String(events.total)} 条事件，还没有 handoff.md：下一个会话只能从文件重新推断上下文`, [HANDOFF_PATH], "handoff", "用 /ros-session 记一份交接：三节，一页以内"));
+		if (age.stale) errors.push(makeIssue("handoff.stale", "error", `交接已经落后：${age.reasons.join("；")}`, [HANDOFF_PATH], "handoff", "收工前用 /ros-save 重写一份；下一个会话开工先读它，读到的必须是现在"));
+	} else if (events.total >= 30) warnings.push(makeIssue("handoff.missing", "warning", `项目已经有 ${String(events.total)} 条事件，还没有 handoff.md：下一个会话只能从文件重新推断上下文`, [HANDOFF_PATH], "handoff", "用 /ros-save 记一份交接：三节，一页以内"));
 	if (input.lessons.legacy) {
 		checked.push("lesson.legacy");
-		warnings.push(makeIssue("lesson.legacy", "warning", `教训账还是旧格式（${LEGACY_REJECTIONS_PATH}）：内容能读，但没有 retired_plan 与 salvaged`, [LEGACY_REJECTIONS_PATH, LESSONS_PATH], "lesson.migrate", "跑 /ros-project rebuild：把旧的否决逐条转成教训，补上它淘汰时的方案版本和碎片去向；旧文件随后删除"));
+		warnings.push(makeIssue("lesson.legacy", "warning", `教训账还是旧格式（${LEGACY_REJECTIONS_PATH}）：内容能读，但没有 retired_plan 与 salvaged`, [LEGACY_REJECTIONS_PATH, LESSONS_PATH], "lesson.migrate", "跑 /ros-rebuild：把旧的否决逐条转成教训，补上它淘汰时的方案版本和碎片去向；旧文件随后删除"));
 	}
 	if (input.lessons.parseErrors > 0) {
 		checked.push("lesson.parse");
@@ -9243,9 +9248,9 @@ async function auditProject(root, input) {
 			const absent = [...ruling.quote === "" ? ["quote（用户原话）"] : [], ...ruling.rule === "" ? ["rule（可执行的规则）"] : []].join(" 与 ");
 			report(makeIssue("ruling.rule.empty", "error", `裁决 ${ruling.id} 的 ${absent} 为空`, ["rulings/rulings.yaml"], requirement, "quote 逐字抄用户原话，rule 写一句可执行的约束；缺一个，下次就没人知道这条裁决在管什么"));
 		}
-		if (ruling.accident === "") {
+		if (ruling.accident === "" && ruling.checkKind === "audit") {
 			checked.push("ruling.accident");
-			report(makeIssue("ruling.accident.missing", "warning", `裁决 ${ruling.id} 没有 accident：说不出这条规则对应哪次事故或哪次观测`, ["rulings/rulings.yaml"], requirement, "用 research_write_artifact 给 rulings/rulings.yaml 补一行 accident，写那次观测（哪个数、哪份文件、哪次回退）；quote 与 rule 不能改"));
+			report(makeIssue("ruling.accident.missing", "warning", `裁决 ${ruling.id} 没有 accident：说不出这条规则对应哪次事故或哪次观测`, ["rulings/rulings.yaml"], requirement, "请研究者核对旧检查依据。助手不得改写要求表。"));
 		}
 	}
 	const checkGroups = /* @__PURE__ */ new Set();
@@ -9822,7 +9827,7 @@ async function checkStage(root, stage, options) {
 	}
 	if (rulings.parseErrors > 0) warnings.push(`裁决账有 ${String(rulings.parseErrors)} 条读不出来`);
 	if (lessons.parseErrors > 0) warnings.push(`教训账有 ${String(lessons.parseErrors)} 条读不出来`);
-	if (lessons.legacy) warnings.push("教训账还是旧否决账格式；跑 /ros-project rebuild 迁移成教训");
+	if (lessons.legacy) warnings.push("教训账还是旧否决账格式；跑 /ros-rebuild 迁移成教训");
 	for (const back of []);
 	if (plan.version === null) warnings.push("plan.md 还没有 version；单方案与失效传播靠它，先补上");
 	const coverage = COMPARISON_SLOTS[stage].map((at) => {
@@ -10820,7 +10825,7 @@ async function collectState(workspacePath, entry) {
 		count: activeRulings.length,
 		items: activeRulings.slice(0, 5).map((item) => ({
 			id: item.id,
-			rule: item.rule,
+			rule: item.quote,
 			accident: item.accident
 		}))
 	};
@@ -11893,7 +11898,7 @@ function renderText(context) {
 	lines.push(plan.version === null ? "plan=none" : `plan=v${String(plan.version)} as_of=${plan.asOf ?? "(缺 as_of)"}`);
 	lines.push(`next=${next.kind}: ${clip(next.label, 60)}${next.detail === "" ? "" : ` — ${clip(next.detail)}`}`);
 	if (handoff !== null) lines.push(...renderHandoffBrief(handoff));
-	else if (handoffError !== null) lines.push(`handoff=(读不出来：${clip(handoffError, 90)})，用 /ros-session 重写一份`);
+	else if (handoffError !== null) lines.push(`handoff=(读不出来：${clip(handoffError, 90)})，用 /ros-save 重写一份`);
 	else if (timeline.total > 0) lines.push(noHandoffLine());
 	if (gate.missing.length > 0) lines.push(`missing=${gate.missing.join(", ")}`);
 	if (gate.stale.length > 0) lines.push(`stale=${gate.stale.map((item) => `${item.path}(${versionTag(item.basedOn)}→v${String(item.current)})`).join(", ")}`);
@@ -11912,11 +11917,19 @@ function renderText(context) {
 	const scoped = rulings.rulings.filter((ruling) => {
 		if (!isActiveRuling(ruling)) return false;
 		const scope = ruling.scope.trim().toLowerCase();
-		return scope === "" || scope === "global" || scope === project.stage;
+		return ![
+			"frame",
+			"prove",
+			"present"
+		].includes(scope) || scope === project.stage;
 	});
 	lines.push(`rulings=${String(rulings.rulings.length)}${scoped.length === rulings.rulings.length ? "" : `（本段适用 ${String(scoped.length)} 条）`}${rulings.parseErrors > 0 ? `（${String(rulings.parseErrors)} 条读不出来）` : ""}`);
-	for (const ruling of scoped.slice(-3)) lines.push(`  - ${ruling.id} ${clip(ruling.rule, 90)}`);
-	lines.push(`lessons=${String(lessons.lessons.length)}${lessons.legacy ? "（旧否决账，/ros-project rebuild 迁移）" : ""}${lessons.parseErrors > 0 ? `（${String(lessons.parseErrors)} 条读不出来）` : ""}`);
+	if (rulings.rulings.some((r) => r.source === "back" && !r.dropped && !r.supersededBy)) lines.push("旧版回退记录请用 /ros-rule 核对，勿沿用派生约束。");
+	if (scoped.length) lines.push("要求原文=" + JSON.stringify(scoped.map(({ quote, scope }) => ({
+		quote,
+		scope
+	}))));
+	lines.push(`lessons=${String(lessons.lessons.length)}${lessons.legacy ? "（旧否决账，/ros-rebuild 迁移）" : ""}${lessons.parseErrors > 0 ? `（${String(lessons.parseErrors)} 条读不出来）` : ""}`);
 	for (const lesson of lessons.lessons.slice(-3)) lines.push(`  - ${lesson.id} ${clip(lesson.route, 44)} → 死于 ${clip(lesson.why, 44)}｜revive_if: ${clip(lesson.reviveIf, 40)}`);
 	if (integrity.tracked === false) lines.push(`warning=project.yaml 的 stage 与账本不一致（最后推进到 ${integrity.lastAdvance ?? "未知"}）`);
 	lines.push(`scope=write:${context.capabilities.join(",")}`);
@@ -11971,7 +11984,8 @@ async function buildContext(workspace, entry) {
 			next.skill,
 			"ros",
 			"ros-review",
-			"ros-session"
+			"ros-session",
+			"ros-save"
 		])],
 		capabilities: [
 			...ARTIFACT_OWNERS.filter((owner) => stageOrder(owner.stage) <= stageOrder(stage)).map((owner) => owner.pattern),
@@ -12271,6 +12285,145 @@ async function retireRoute(root, input) {
 		warnings
 	};
 }
+// lib/types/commands/requirements.js
+const read = (file) => readFile(file, "utf8").catch((e) => {
+	if (e.code === "ENOENT") return null;
+	throw e;
+});
+function describe(row) {
+	const scope = row.scope || "global";
+	const label = (/* @__PURE__ */ new Map([
+		["global", "全项目"],
+		["frame", "立题"],
+		["prove", "实证"],
+		["present", "成稿"],
+		["route", "当前路线"]
+	])).get(scope) ?? scope;
+	return "【" + (row.source === "back" ? "旧版回退记录，待本人核对" : label) + "】" + row.quote;
+}
+async function requirements(target, name, input, ask) {
+	const file = resolve(target.root, RULINGS_PATH);
+	const original = await read(file);
+	const doc = original === null ? {
+		version: 1,
+		project: target.entry.id,
+		rulings: []
+	} : load(original);
+	if (!doc || typeof doc !== "object" || !("rulings" in doc) || !Array.isArray(doc.rulings) || "project" in doc && doc.project !== target.entry.id) throw Error("要求表格式或项目归属异常，未修改。");
+	const rows = doc.rulings;
+	const ids = /* @__PURE__ */ new Set();
+	for (const row of rows) {
+		if (!row || typeof row.id !== "string" || !row.id.trim() || ids.has(row.id.toLowerCase()) || typeof row.quote !== "string" || !row.quote.trim()) throw Error("要求表存在重复编号或缺少原话，请先核对。");
+		ids.add(row.id.toLowerCase());
+	}
+	const current = rows.filter((row) => !row.dropped && !row.superseded_by);
+	const project = target.entry.title || target.entry.id;
+	if (name === "ros-rule") {
+		const active = current.filter((r) => r.source !== "back");
+		const legacy = current.filter((r) => r.source === "back");
+		const lines = [project + " · 研究者要求（只读）", ...active.map(describe)];
+		if (!active.length) lines.push("尚未登记正式要求。");
+		if (legacy.length) lines.push("以下旧记录供核对，不作为新要求。", ...legacy.map(describe));
+		if (input === "历史") {
+			lines.push("变更历史");
+			for (const row of rows) {
+				if (row.dropped) lines.push(describe(row) + " 已撤回，理由为“" + row.dropped.reason + "”");
+				if (row.superseded_by) lines.push(describe(row) + " → " + (rows.find((r) => r.id === row.superseded_by)?.quote ?? "后续记录缺失"));
+			}
+		}
+		if (input && input !== "历史") lines.push("这里只查看，未写入或撤回任何要求。");
+		lines.push("新增 /ros-add-rule　修改 /ros-edit-rule　撤回 /ros-drop-rule　历史 /ros-rule 历史");
+		return lines.join("\n");
+	}
+	const drop = name === "ros-drop-rule";
+	const action = drop ? "撤回" : name === "ros-edit-rule" ? "修改" : "新增";
+	let old;
+	if (name !== "ros-add-rule") {
+		if (!current.length) throw Error("没有可以" + action + "的要求。");
+		const options = current.map(describe);
+		if (new Set(options).size !== options.length) throw Error("存在相同范围、相同原文的要求，无法唯一定位，未修改。");
+		const answer = await ask(project + " · 请选择要" + action + "的原文" + (input ? "\n查找线索：" + input : ""), ["取消", ...options]);
+		old = current[options.indexOf(answer)];
+		if (!old) throw Error("未选中要求，未修改。");
+	}
+	const question = drop ? "请填写撤回理由。" : "请填写要求原文，写明适用范围。";
+	const value = (!old && input ? input : await ask([
+		project,
+		old && describe(old),
+		question
+	].filter(Boolean).join("\n"))).trim();
+	if (!value || /[\r\n]/.test(value)) throw Error("请用一行填写完整内容。未修改。");
+	if (value.length < 4) throw Error("请至少写四个字，说明完整要求或撤回原因。未修改。");
+	const scope = old?.source === "back" ? "global" : old?.scope || "global";
+	if (!drop && current.some((r) => r.source !== "back" && r.quote === value && (r.scope || "global") === scope)) throw Error("该要求已经存在，未重复登记。");
+	if (old || !input) {
+		const preview = [
+			project + " · " + action + "要求",
+			old && describe(old),
+			(drop ? "撤回理由：" : "新原文：") + value
+		];
+		const yes = "确认" + action;
+		if (await ask(preview.filter(Boolean).join("\n"), ["取消", yes]) !== yes) throw Error("未确认，要求保持不变。");
+	}
+	const at = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+	let id;
+	if (drop && old) {
+		id = old.id;
+		old.dropped = {
+			at,
+			reason: value
+		};
+	} else {
+		const highest = rows.reduce((n, r) => Math.max(n, Number(/^r-(\d+)$/i.exec(r.id)?.[1] ?? 0)), 0);
+		if (!Number.isSafeInteger(highest + 1)) throw Error("要求编号异常，未修改。");
+		id = "R-" + String(highest + 1).padStart(3, "0");
+		if (old) old.superseded_by = id;
+		rows.push({
+			id,
+			quote: value,
+			rule: value,
+			scope,
+			at,
+			check: {
+				kind: "manual",
+				ref: "待补"
+			}
+		});
+	}
+	const tmp = file + "." + randomUUID() + ".tmp";
+	await mkdir(dirname(file), { recursive: true });
+	try {
+		await writeFile(tmp, "# 研究者要求。保留本人原话和变更历史。\n" + dump({
+			...doc,
+			as_of: at
+		}, { lineWidth: -1 }), { flag: "wx" });
+		if (await read(file) !== original) throw Error("要求已变化，请重新选择。");
+		await rename(tmp, file);
+	} finally {
+		await rm(tmp, { force: true });
+	}
+	bumpRevision();
+	const recorded = await appendEvent(target.root, {
+		type: drop ? "ruling.drop" : old ? "ruling.edit" : "ruling.add",
+		actor: "human",
+		project: target.entry.id,
+		generated: [RULINGS_PATH],
+		data: drop ? {
+			id,
+			reason: value
+		} : {
+			id,
+			total: rows.length,
+			previous: old?.id
+		}
+	}).then(() => true, () => false);
+	return [
+		"已" + action + "要求",
+		old && describe(old),
+		(drop ? "理由：" : "原文：") + value,
+		!recorded && "要求表已更新，但账本写入失败，请核对后再操作。"
+	].filter(Boolean).join("\n");
+}
 // lib/types/kernel/identity.js
 /**
 * Project identity: the one place a project id is allowed to change.
@@ -12460,6 +12613,15 @@ async function scanMentions(root, from, rewritten) {
 async function renameIdentity(root, from, to, title) {
 	const rewritten = [];
 	const projectYaml = await rewriteProjectYaml(root, from, to, title);
+	if (from === to) return {
+		from,
+		to,
+		files: [],
+		projectYaml,
+		title: title ?? null,
+		mentions: [],
+		scanTruncated: false
+	};
 	const pattern = projectFieldPattern(from);
 	const candidates = [...PROJECT_FIELD_FILES];
 	try {
@@ -12546,11 +12708,7 @@ function claim(sessionId, turn) {
 * model cannot invoke one. That is the whole trust story: the framework write
 * channel opens because a command handler ran, never because a message says so.
 *
-* Three of the commands are human authority rather than research work:
-* `/ros-pass` passes the current stage, `/ros-back` rolls it back after it
-* passed, and `/ros-rule` records one sentence the human said as a ruling. All
-* three call the kernel directly and arm no skill — there is nothing for the
-* model to do between the keystroke and the file.
+* The human-only handlers never borrow a model turn to collect a decision.
 */
 const STAGE_SKILLS = {
 	frame: "ros-frame",
@@ -12565,10 +12723,20 @@ const COMMAND_NAMES = [
 	"ros-present",
 	"ros-review",
 	"ros-session",
+	"ros-save",
 	"ros-check",
 	"ros-pass",
 	"ros-back",
 	"ros-rule",
+	"ros-add-rule",
+	"ros-edit-rule",
+	"ros-drop-rule",
+	"ros-new",
+	"ros-adopt",
+	"ros-rebuild",
+	"ros-rename",
+	"ros-move",
+	"ros-remove",
 	"ros-project",
 	"ros-next",
 	"ros-enable",
@@ -12589,16 +12757,26 @@ const COMMAND_NAMES = [
 *   human     no turn is armed; the handler itself is the action
 */
 const COMMAND_AUTHORITY = {
-	ros: "stage",
+	ros: "read",
 	"ros-frame": "stage",
 	"ros-prove": "stage",
 	"ros-present": "stage",
 	"ros-review": "stage",
-	"ros-session": "stage",
+	"ros-session": "read",
+	"ros-save": "stage",
 	"ros-check": "read",
 	"ros-pass": "human",
 	"ros-back": "human",
-	"ros-rule": "human",
+	"ros-rule": "read",
+	"ros-add-rule": "human",
+	"ros-edit-rule": "human",
+	"ros-drop-rule": "human",
+	"ros-new": "human",
+	"ros-adopt": "maintain",
+	"ros-rebuild": "maintain",
+	"ros-rename": "human",
+	"ros-move": "human",
+	"ros-remove": "human",
 	"ros-project": "maintain",
 	"ros-next": "read",
 	"ros-enable": "human",
@@ -12606,28 +12784,11 @@ const COMMAND_AUTHORITY = {
 	"ros-doctor": "human",
 	"ros-use": "human"
 };
-/** Every skill a command may arm. `ros` resolves to one of these. */
-const ARMABLE = [
-	...Object.values(STAGE_SKILLS),
-	"ros-review",
-	"ros-session",
-	"ros-next",
-	"ros-check"
-];
-/**
-* Which skill `/ros <text>` should arm.
-*
-* A permit names one skill, and the artifact write must match it, so the router
-* cannot arm `ros` and then have a stage skill write: the write would be refused.
-* Two rules, in order: an explicitly named skill wins, otherwise the current
-* stage decides — which is the same answer `nextAction` gives.
-*/
-function resolveRouterSkill(rawInput, stage) {
-	for (const skill of ARMABLE) if (new RegExp(`(^|[^a-z-])${skill}([^a-z-]|$)`).test(rawInput)) return skill;
+/** A navigation question can open only a read-only discussion. */
+function resolveRouterSkill(rawInput, _stage) {
 	if (/交接|接手|handoff|新会话/i.test(rawInput)) return "ros-session";
 	if (/文风|术语|通读|校对|措辞|读起来|读不下去|病句|style/i.test(rawInput)) return "ros-check";
-	if (/下一步|该做什么|现在做什么|卡住|推荐|next/i.test(rawInput)) return "ros-next";
-	return STAGE_SKILLS[stage];
+	return "ros-next";
 }
 /**
 * The message that opens a turn.
@@ -12668,7 +12829,7 @@ function buildInstruction(skill, rawInput, context, brief) {
 	const readOnly = isReadOnlySkill(skill);
 	const lines = [
 		`[Research OS 会话命令] skill=${skill}`,
-		request === "" ? "human_says: (未附文字；按该 skill 的默认流程执行)" : `human_says: ${request}`,
+		request === "" ? "human_says: (未附文字。按下方范围处理。)" : `human_says: ${request}`,
 		"",
 		"── 内核事实（不要重新提问，直接用它）──",
 		context.text,
@@ -12683,7 +12844,7 @@ function buildInstruction(skill, rawInput, context, brief) {
 		""
 	];
 	if (skill === "ros-next") lines.push("问命令时给可复制的命令和理由。问研究方向时，按研究问题、实验结果（有数据才列）、为什么这样判断、下一步来讲。", "保留实验判决，找出尚未检验的解释和有希望的新设计。并列比较可选方向、预期差别和代价，说明推荐理由和什么结果会改变选择。由研究者决定。", "");
-	lines.push("── 这一次做多少 ──", readOnly ? skill === "ros-next" ? "回答一个问题：下一步做什么。用户点名只看某一件事就只回答那一件，不扩展到整段计划。" : "只查被点名的文本：没点名就查当前阶段的主文件。查完给清单，不改文件，不扩展到研究内容。" : "人类可以只点名其中一步（例：/ros-frame 只做调研、/ros-prove 只写预注册、/ros-present 只改引言）。只做被点名的部分，不补没点名的产物；前置不够就照实说缺什么，别为凑齐而编。", ...readOnly ? [] : ["没有点名范围时，按 skill 的完整流程走。"], ...readOnly ? [] : ["不管做多少，回复末尾写三行：这次写了什么、还缺什么、下一步（与 /ros-next 一致）。"], "", "── 停在人类处 ──", "阶段推进与回退是人类的动作：要前进请人类敲 /ros-pass，要撤回请人类敲 /ros-back <理由>。不要自己改 stage。", "方案不是阶段动作：任何阶段都能写 plan.md，版本由写入通道自动加一，不用回退；改完把 claims 按新版重签，证据保留原版本。", ...readOnly ? ["推荐里写到 /ros-pass、/ros-back、/ros-rule、/ros-project 时，只写给人敲，不要自己执行。"] : ["这一轮改过合同文件时，收工前提醒人类敲 /ros-session 记一份交接：下一个会话的开工简报会先带上它。"], "人类说过的约束由人敲 /ros-rule <一句话> 记进裁决账；你把原话逐字转录，不代替人做决定，也不改写已写下的裁决。");
+	lines.push("── 这一次做多少 ──", skill === "ros-session" ? "只读接手，核对交接、研究者要求和依据。报告发生了什么变化，不自动续做。" : skill === "ros-save" ? "只保存 handoff.md，说明哪些已决定、哪些仍是建议。" : readOnly ? skill === "ros-next" ? "回答一个问题：下一步做什么。用户点名只看某一件事就只回答那一件，不扩展到整段计划。" : "只查被点名的文本：没点名就查当前阶段的主文件。查完给清单，不改文件，不扩展到研究内容。" : "人类可以只点名其中一步（例：/ros-frame 只做调研、/ros-prove 只写预注册、/ros-present 只改引言）。只做被点名的部分，不补没点名的产物；前置不够就照实说缺什么，别为凑齐而编。", ...readOnly || skill === "ros-save" ? [] : ["没有点名范围时，先询问本次目标，不能自行扩大任务。"], ...readOnly ? [] : ["不管做多少，回复末尾写三行：这次写了什么、还缺什么、下一步（与 /ros-next 一致）。"], "", "── 停在人类处 ──", "阶段推进与回退是人类的动作：要前进请人类敲 /ros-pass，要撤回请人类敲 /ros-back <理由>。不要自己改 stage。", "方案不是阶段动作：任何阶段都能写 plan.md，版本由写入通道自动加一，不用回退；改完把 claims 按新版重签，证据保留原版本。", ...skill === "ros-save" ? [] : readOnly ? ["推荐里写到 /ros-pass、/ros-back、/ros-rule、/ros-project 时，只写给人敲，不要自己执行。"] : ["这一轮改过合同文件时，收工前提醒人类敲 /ros-save 记一份交接：下一个会话的开工简报会先带上它。"], "只认要求表中生效的本人原话。普通讨论、临时指令和设计选择不得升格为要求。/ros-rule 只读。新增须由本人输入 /ros-add-rule。");
 	return lines.join("\n");
 }
 /** Split raw command input into a first token and the rest. */
@@ -12701,6 +12862,13 @@ function firstToken(raw) {
 		head: match[1],
 		rest: match[2] ?? ""
 	};
+}
+function pathAndTitle(input) {
+	const quoted = /^("(?:[^"\\]|\\.)*")(?:\s+([\s\S]*))?$/.exec(input.trim());
+	return quoted ? {
+		head: JSON.parse(quoted[1]),
+		rest: quoted[2] ?? ""
+	} : firstToken(input);
 }
 function stageList() {
 	return STAGES.join("|");
@@ -13052,107 +13220,6 @@ async function migrateLessons(root, project) {
 	return `${LESSONS_PATH}：从旧否决账搬来 ${String(entries.length)} 条（旧文件已删）${debt === 0 ? "" : `；其中 ${String(debt)} 条没有 cite，要补上它死于哪份证据`}`;
 }
 /**
-* Append one ruling, verbatim, to the human's ledger.
-*
-* `quote` and `rule` get the same sentence on purpose: the model's job is to
-* transcribe what the human said, not to translate it into its own constraint.
-* The human can rewrite `rule` in the file afterwards; a paraphrase written here
-* would be the model inventing a rule nobody said.
-*/
-async function appendRuling(root, project, quote) {
-	const file = resolve(root, RULINGS_PATH);
-	let raw;
-	try {
-		raw = await readFile(file, "utf8");
-	} catch {
-		raw = RULINGS_TEMPLATE.replace("{{project}}", project).replace("{{date}}", today());
-	}
-	const parsed = load(raw);
-	const doc = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? { ...parsed } : {};
-	const existing = Array.isArray(doc.rulings) ? doc.rulings : [];
-	let highest = 0;
-	for (const item of existing) {
-		const id = typeof item === "object" && item !== null ? item.id : void 0;
-		const match = typeof id === "string" ? /^R-(\d+)$/i.exec(id) : null;
-		if (match !== null) highest = Math.max(highest, Number.parseInt(match[1] ?? "0", 10));
-	}
-	const ruling = {
-		id: `R-${String(highest + 1).padStart(3, "0")}`,
-		quote,
-		rule: quote,
-		check: {
-			kind: "manual",
-			ref: "待补"
-		},
-		scope: "global"
-	};
-	const next = {
-		version: typeof doc.version === "number" ? doc.version : 1,
-		project: typeof doc.project === "string" && doc.project !== "" ? doc.project : project,
-		as_of: today(),
-		rulings: [...existing, ruling],
-		...Object.fromEntries(Object.entries(doc).filter(([key]) => ![
-			"version",
-			"project",
-			"as_of",
-			"rulings"
-		].includes(key)))
-	};
-	await mkdir(dirname(file), { recursive: true });
-	await writeFile(file, `# 每条裁决：用户原话、一句可执行的规则、检查方式。只增不删；被取代的写 superseded_by。\n${dump(next, { lineWidth: 120 })}`, "utf8");
-	return {
-		id: ruling.id,
-		total: next.rulings.length
-	};
-}
-/**
-* Retire one ruling by the human's decision.
-*
-* A rule is written for an accident. When that accident can no longer happen,
-* the rule keeps failing things that are now fine. Only the human can say this.
-* The entry stays in the ledger, marked with the date and the reason.
-*/
-async function dropRuling(root, id, reason) {
-	const target = id.trim().toUpperCase();
-	const why = reason.trim();
-	if (why.length < 4) throw new Error("撤回一条裁决要写理由：它对应的那件事为什么不会再发生");
-	const file = resolve(root, RULINGS_PATH);
-	let raw;
-	try {
-		raw = await readFile(file, "utf8");
-	} catch {
-		throw new Error("还没有裁决账：先记一条，再撤回");
-	}
-	const parsed = load(raw);
-	const doc = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? { ...parsed } : {};
-	const existing = Array.isArray(doc.rulings) ? doc.rulings : [];
-	const matches = existing.filter((item) => {
-		const value = typeof item === "object" && item !== null ? item.id : void 0;
-		return typeof value === "string" && value.trim().toUpperCase() === target;
-	});
-	if (!matches.length) throw new Error(`裁决账里没有 ${target}`);
-	if (matches.length !== 1) throw new Error("裁决编号重复，未撤回。");
-	if (matches[0].dropped || matches[0].superseded_by) throw new Error("裁决已经撤回或被取代，保留原记录。");
-	const index = existing.indexOf(matches[0]);
-	const at = today();
-	const rulings = existing.map((item, position) => position === index && typeof item === "object" && item !== null ? {
-		...item,
-		dropped: {
-			at,
-			reason: why
-		}
-	} : item);
-	await writeFile(file, `# 每条裁决：用户原话、一句可执行的规则、检查方式。只增不删；被取代的写 superseded_by，撤回的写 dropped。\n${dump({
-		...doc,
-		as_of: at,
-		rulings
-	}, { lineWidth: 120 })}`, "utf8");
-	return {
-		id: target,
-		reason: why
-	};
-}
-/**
 * Artifacts whose last write was judged by a card that has since changed.
 *
 * The ledger records the card hash at write time, so "it passed yesterday and
@@ -13185,7 +13252,7 @@ async function staleCardArtifacts(root) {
 */
 const NO_PROJECT_TEXT = [
 	"这个工作区还没有科研项目，框架不会在这里启动（什么也没改）。",
-	"要开始：/ros-project new <id> <目录> [标题]",
+	"输入 /ros-new 新建，已有目录请用 /ros-adopt。",
 	"如果这个目录只做别的研究，忽略这条就行。"
 ].join("\n");
 /**
@@ -13197,6 +13264,25 @@ function targetErrorText(error) {
 	if ((typeof error?.code === "string" ? error.code : "") === "ambiguous-project") return [error instanceof Error ? error.message : String(error), "选完再敲命令；AI 不会替你猜，也不会把一个项目的结论写进另一个。"].join("\n");
 	return NO_PROJECT_TEXT;
 }
+const navigation = [
+	"科研工作　立题 /ros-frame　实证 /ros-prove　成稿 /ros-present　评审 /ros-review　文字检查 /ros-check",
+	"日常会话　只读接手 /ros-session　讨论下一步 /ros-next　保存交接 /ros-save",
+	"研究者要求　查看 /ros-rule　新增 /ros-add-rule　修改 /ros-edit-rule　撤回 /ros-drop-rule",
+	"阶段　推进 /ros-pass　回退 /ros-back",
+	"项目　列表 /ros-project　切换 /ros-use　新建 /ros-new　接管 /ros-adopt　整理 /ros-rebuild",
+	"管理　改名 /ros-rename　搬迁 /ros-move　删除 /ros-remove　体检 /ros-doctor　暂停 /ros-disable　恢复 /ros-enable"
+].join("\n");
+function questions(invocation) {
+	return async (question, choices) => {
+		const { ask, signal } = invocation;
+		if (!ask) throw Error("当前会话不支持本人输入，请在支持提问的会话中操作。未修改。");
+		signal?.throwIfAborted();
+		const answer = await ask(question, choices);
+		signal?.throwIfAborted();
+		if (!answer.trim() || choices && !choices.includes(answer)) throw Error("未收到有效选择，未修改。");
+		return answer;
+	};
+}
 function registerCommands(registry, host) {
 	const disposers = [];
 	const skillCommand = (name, skill, description, hint) => {
@@ -13205,6 +13291,13 @@ function registerCommands(registry, host) {
 			description,
 			input: { hint },
 			async handler(invocation) {
+				if (name === "ros" && !invocation.rawInput.trim()) {
+					const selected = await host.resolveTarget(invocation.agent.id).catch(() => null);
+					return {
+						kind: "success",
+						text: (selected ? (selected.entry.title || selected.entry.id) + " · " + STAGE_LABELS[await readStage(selected.root)] : "请选择项目") + "\n" + navigation
+					};
+				}
 				let target;
 				try {
 					target = await host.resolveTarget(invocation.agent.id);
@@ -13217,7 +13310,7 @@ function registerCommands(registry, host) {
 				const context = await buildContext(target.workspace, target.entry);
 				const armed = name === "ros" ? resolveRouterSkill(invocation.rawInput, context.project.stage) : skill;
 				arm(invocation.agent.id, armed, target.entry.id, COMMAND_AUTHORITY[name] === "maintain" ? "maintain" : "stage");
-				await appendEvent(target.root, {
+				if (!isReadOnlySkill(armed)) await appendEvent(target.root, {
 					type: "skill.start",
 					actor: "ai",
 					project: target.entry.id,
@@ -13229,22 +13322,23 @@ function registerCommands(registry, host) {
 					}
 				}).catch(() => void 0);
 				invocation.agent.followup(turnMessage(buildInstruction(armed, invocation.rawInput, context), armed));
-				const routed = armed === skill ? "" : `（/ros 路由到 ${armed}）`;
-				const write = isReadOnlySkill(armed) ? "这一回合只读：不写合同文件，只按格式回答。" : "这一回合内可写合同文件。";
+				const routed = armed === skill ? "" : "（只读导航）";
+				const write = armed === "ros-save" ? "仅保存交接。" : isReadOnlySkill(armed) ? "这一回合只读：不写合同文件，只按格式回答。" : "这一回合内可写合同文件。";
 				return {
 					kind: "success",
-					text: `${armed} 已启动${routed}（${context.project.id} · ${context.project.stage} 阶段，gate=${context.gate.pass ? "pass" : "blocked"}）。${write}`
+					text: `${armed} 已启动${routed}（${target.entry.title || target.entry.id} · ${STAGE_LABELS[context.project.stage]}）。${write}`
 				};
 			}
 		}));
 	};
-	skillCommand("ros", "ros", "Research OS 自然语言入口：按当前阶段进入对应技能。", "你的要求（自然语言）");
+	skillCommand("ros", "ros", "研究导航与只读讨论。输入 /ros 查看命令。", "你的要求（自然语言）");
 	for (const stage of STAGES) {
 		const skill = STAGE_SKILLS[stage];
 		skillCommand(skill, skill, `${STAGE_LABELS[stage]}阶段的技能。`, "你的要求（自然语言）");
 	}
 	skillCommand("ros-review", "ros-review", "跨阶段反方评审：claim-evidence 链、引用、复现。", "要审的对象（自然语言）");
-	skillCommand("ros-session", "ros-session", "会话交接：把这一轮做到哪、卡在哪、下一步写成一页，新会话接着干。", "记录交接 | 接手继续（自然语言）");
+	skillCommand("ros-session", "ros-session", "只读接手，核对上次交接和当前项目。", "想了解的进展（可省略）");
+	skillCommand("ros-save", "ros-save", "保存本轮交接，只能写交接。", "需要记录的内容（可省略）");
 	skillCommand("ros-next", "ros-next", "只读讨论下一步。可以问操作命令，也可以比较研究方向。", "你的问题（自然语言，可以省略）");
 	skillCommand("ros-check", "ros-check", "人读的文字体检：文风、术语、句长。默认只跑确定性检查，人说“逐句”才起子智能体；只出清单，不改文件。", "要查的文件或文本（可省略）");
 	/**
@@ -13255,47 +13349,66 @@ function registerCommands(registry, host) {
 	* driven from the keyboard. Switching writes view state only — no file, stage
 	* or ruling moves — so it is safe to do between any two commands.
 	*/
-	disposers.push(registry.register({
+	const useCommand = {
 		name: "ros-use",
-		description: "切换当前项目：/ros-use [项目id]。不带参数列出本工作区的全部项目与状态。",
-		input: { hint: "<项目id>（可省略）" },
+		description: "切换项目。留空选择，或输入项目名称。",
+		input: { hint: "项目名称（可省略）" },
 		async handler(invocation) {
 			const workspace = await host.resolveWorkspace(invocation.agent.id);
 			if (!hasRegistry(workspace.path)) return {
 				kind: "success",
-				text: ["模式：未启用（这个工作区还没有科研项目，没有可切换的）", "开始：/ros-project new <id> <目录> [标题]"].join("\n")
+				text: ["模式：未启用（这个工作区还没有科研项目，没有可切换的）", "开始：/ros-new 或 /ros-adopt"].join("\n")
 			};
 			const active = (await readRegistry(workspace.path)).entries.filter((entry) => entry.archived !== true);
 			if (active.length === 0) return {
 				kind: "error",
 				text: NO_PROJECT_TEXT
 			};
-			const { head } = firstToken(invocation.rawInput);
-			if (head === "") {
+			const head = invocation.rawInput.trim();
+			let selected;
+			if (!head && invocation.ask) {
+				const labels = active.map((item) => (item.title || item.id) + " · " + item.root);
+				try {
+					const answer = await questions(invocation)("请选择要切换的项目。", ["取消", ...labels]);
+					const index = labels.indexOf(answer);
+					if (index < 0) return {
+						kind: "success",
+						text: "未切换项目。"
+					};
+					selected = active[index];
+				} catch (e) {
+					return {
+						kind: "error",
+						text: errorText(e)
+					};
+				}
+			}
+			if (!selected && head === "") {
 				const selection = await readSelection(workspace.path);
 				const lines = ["本工作区的科研项目（▶ = 当前）："];
 				for (const entry of active) {
-					let row = `  ${entry.id === selection?.project ? "▶" : " "} ${entry.id}  ${entry.title}`;
+					let row = `  ${entry.id === selection?.project ? "▶" : " "} ${entry.title || entry.id}  ·  ${entry.root}`;
 					try {
 						const stage = await readStage((await normalizeProjectRoot(workspace.path, entry.root)).absolute);
-						row += `  · ${stage}（${STAGE_LABELS[stage]}）`;
+						row += `  · ${STAGE_LABELS[stage]}`;
 					} catch {
 						row += "  · 目录不可读";
 					}
 					lines.push(row);
 				}
-				lines.push(active.length === 1 ? "只有一个项目，命令本来就作用在它身上。" : "切换：/ros-use <项目id>（侧栏「项目」下拉是同一个开关）");
+				lines.push(active.length === 1 ? "只有一个项目，命令本来就作用在它身上。" : "切换项目请用 /ros-use");
 				return {
 					kind: "success",
 					text: lines.join("\n")
 				};
 			}
-			const entry = active.find((item) => item.id === head);
+			const matches = active.filter((item) => item.id === head || item.title === head);
+			const entry = selected ?? (matches.length === 1 ? matches[0] : void 0);
 			if (entry === void 0) return {
 				kind: "error",
 				text: [
-					`没有这个项目：${head}`,
-					`可选：${active.map((item) => item.id).join("、")}`,
+					matches.length ? "项目名称重复，请按目录选择。" : `没有这个项目：${head}`,
+					`可选：${active.map((item) => item.title || item.id).join("、")}`,
 					"用 /ros-use 不带参数可以看到每个项目现在到哪一步。"
 				].join("\n")
 			};
@@ -13309,16 +13422,17 @@ function registerCommands(registry, host) {
 			return {
 				kind: "success",
 				text: [
-					`已切换到 ${entry.id}（${entry.title}）`,
-					`阶段：${context.project.stage}（${context.gate.label}）· gate=${context.gate.pass ? "pass" : "blocked"}`,
+					`已切换到 ${entry.title || entry.id}（${entry.root}）`,
+					`当前处于${context.gate.label}阶段，${context.gate.pass ? "已满足推进条件" : "还有待完成的事项"}。`,
 					context.plan.version === null ? "方案：plan.md 还没有 version" : `方案：plan.md v${String(context.plan.version)}`,
-					`账目：裁决 ${String(context.rulings.rulings.length)} 条、教训 ${String(context.lessons.lessons.length)} 条`,
+					`账目：生效要求 ${String(context.rulings.rulings.filter(isActiveRuling).length)} 条、教训 ${String(context.lessons.lessons.length)} 条`,
 					`下一步：/${context.next.skill} <你的要求>（${context.next.label}）`,
 					"切换只改“看哪个项目”，不动任何文件；下一条命令就作用在它身上。"
 				].join("\n")
 			};
 		}
-	}));
+	};
+	disposers.push(registry.register(useCommand));
 	/**
 	* The read-only half of the repair pair: report, do not touch.
 	*
@@ -13330,11 +13444,11 @@ function registerCommands(registry, host) {
 	*/
 	disposers.push(registry.register({
 		name: "ros-doctor",
-		description: "体检（只查不改）：骨架缺什么、旧阶段名与旧账会怎么迁、门禁缺什么、哪些产物待重签、哪些证据基于旧版方案。要修敲 /ros-project rebuild <id>。",
+		description: "体检（只查不改）：骨架缺什么、旧阶段名与旧账会怎么迁、门禁缺什么、哪些产物待重签、哪些证据基于旧版方案。要修复请用 /ros-rebuild。",
 		async handler(invocation) {
 			if (!hasRegistry((await host.resolveWorkspace(invocation.agent.id)).path)) return {
 				kind: "success",
-				text: ["模式：未启用（这个工作区还没有科研项目，没有可体检的东西）", "开始：/ros-project new <id> <目录> [标题]"].join("\n")
+				text: ["模式：未启用（这个工作区还没有科研项目，没有可体检的东西）", "开始：/ros-new 或 /ros-adopt"].join("\n")
 			};
 			let target;
 			try {
@@ -13356,7 +13470,7 @@ function registerCommands(registry, host) {
 				preview.missing.length === 0 ? "骨架：完好" : `骨架：缺 ${String(preview.missing.length)} 项（${preview.missing.join("、")}）`,
 				`阶段：${context.project.stage}（${context.gate.label}）· gate=${context.gate.pass ? "pass" : "blocked"}`,
 				`方案：${context.plan.version === null ? "plan.md 还没有 version" : `plan.md v${String(context.plan.version)}`}`,
-				preview.actions.length === 0 ? "可修：没有要修的结构与账" : `可修（敲 /ros-project rebuild ${context.project.id} 执行）：`,
+				preview.actions.length === 0 ? "可修：没有要修的结构与账" : `可修（用 /ros-rebuild 预览后选择范围）：`,
 				...preview.actions.map((item) => `  - ${item}`)
 			];
 			if (await existsPath(resolve(root, "decisions"))) lines.push("decisions/ 还在，但决策卡已经不用了：保留只读，可以自己删");
@@ -13379,7 +13493,7 @@ function registerCommands(registry, host) {
 			if (context.gate.stale.length > 0) lines.push(`待重签：${context.gate.stale.map((item) => `${item.path}（基于 v${item.basedOn === null ? "?" : String(item.basedOn)}，方案已到 v${String(item.current)}）`).join("、")}`);
 			lines.push(`核对：${String(auditErrors.length)} 个错误，${String(context.gate.audit.warnings.length)} 条提醒`);
 			for (const row of auditErrors.slice(0, 5)) lines.push(`  - ${row.code}: ${row.message}`);
-			lines.push("只查不改：这份报告没有动任何文件。结构上的问题用 /ros-project rebuild 修（它补完结构会起一回合把内容读进框架）；内容上的问题回对应段。");
+			lines.push("只查不改：这份报告没有动任何文件。结构上的问题用 /ros-rebuild 选择只修复结构；内容上的问题回对应段。");
 			lines.push(`下一步：/${context.next.skill} <你的要求>（${context.next.label}）`);
 			return {
 				kind: "success",
@@ -13404,7 +13518,7 @@ function registerCommands(registry, host) {
 				const workspace = await host.resolveWorkspace(invocation.agent.id);
 				if (!hasRegistry(workspace.path)) return {
 					kind: "error",
-					text: "这个工作区还没有科研项目，框架本来就没在管事。\n要开始：/ros-project new <id> <目录> [标题]"
+					text: "这个工作区还没有科研项目，框架本来就没在管事。\n要开始：/ros-new 或 /ros-adopt"
 				};
 				const read = await readRegistry(workspace.path);
 				for (const entry of read.entries) try {
@@ -13445,7 +13559,11 @@ function registerCommands(registry, host) {
 					text: targetErrorText(error)
 				};
 			}
-			const { head } = firstToken(invocation.rawInput);
+			const head = invocation.rawInput.trim();
+			if (head && !isStage(head)) return {
+				kind: "error",
+				text: "未识别目标阶段。推进到下一阶段请只输入 /ros-pass。"
+			};
 			const to = isStage(head) ? head : void 0;
 			try {
 				const result = await passStage(target.root, {
@@ -13481,14 +13599,22 @@ function registerCommands(registry, host) {
 	/**
 	* The backward human action: roll the current stage back, with a reason.
 	*
-	* Keep the reason in the stage event. Only ros-rule creates a ruling.
+	* Keep the reason in the stage event. Only a dedicated human command creates a requirement.
 	*/
 	disposers.push(registry.register({
 		name: "ros-back",
 		description: "人类回退阶段：/ros-back <理由>。只移动阶段，不改方案版本；理由必填，原话记入 stage.back。",
 		input: { hint: "为什么撤回这一段（必填，会逐字记录）" },
 		async handler(invocation) {
-			const reason = invocation.rawInput.trim();
+			let reason = invocation.rawInput.trim();
+			if (!reason && invocation.ask) try {
+				reason = (await questions(invocation)("为什么回退阶段？理由只记入本次阶段事件。")).trim();
+			} catch (e) {
+				return {
+					kind: "error",
+					text: errorText(e)
+				};
+			}
 			if (reason === "") return {
 				kind: "error",
 				text: ["用法：/ros-back <理由>", "理由必填：人为什么撤回这一段。原话记入 stage.back。"].join("\n")
@@ -13529,101 +13655,25 @@ function registerCommands(registry, host) {
 			}
 		}
 	}));
-	/**
-	* The one-sentence ruling.
-	*
-	* A "no" in the conversation used to become a decision card and then a YAML
-	* field nobody read. Now it becomes one line in the human's ledger, in the
-	* human's own words. The command writes the file itself because the ledger is
-	* kernel-owned: the model's write channel is for artifacts it derived, and a
-	* ruling must never be one of those.
-	*/
-	disposers.push(registry.register({
-		name: "ros-rule",
-		description: "人类记一条裁决：/ros-rule <一句话>。逐字写进 rulings/rulings.yaml，id 自增。撤回一条：/ros-rule drop <裁决 id> <理由>。",
-		input: { hint: "一句可执行的话（原话会被逐字记录）" },
+	for (const [name, description] of [
+		["ros-rule", "只读查看研究者要求。可输入“历史”查看变更。"],
+		["ros-add-rule", "新增一条研究者要求。可直接附上本人原话。"],
+		["ros-edit-rule", "选择要求原文，修改并确认。旧版本保留。"],
+		["ros-drop-rule", "选择要求原文并说明撤回原因。"]
+	]) disposers.push(registry.register({
+		name,
+		description,
+		input: { hint: description },
 		async handler(invocation) {
-			const quote = invocation.rawInput.trim();
-			const drop = /^drop\s+(r-\d{1,6})\s+(.+)$/i.exec(quote);
-			if (drop !== null) {
-				let target;
-				try {
-					target = await host.resolveTarget(invocation.agent.id);
-				} catch (error) {
-					return {
-						kind: "error",
-						text: targetErrorText(error)
-					};
-				}
-				try {
-					const dropped = await dropRuling(target.root, drop[1] ?? "", drop[2] ?? "");
-					await appendEvent(target.root, {
-						type: "ruling.drop",
-						actor: "human",
-						project: target.entry.id,
-						generated: [RULINGS_PATH],
-						data: {
-							id: dropped.id,
-							reason: dropped.reason
-						}
-					}).catch(() => void 0);
-					return {
-						kind: "success",
-						text: [
-							`已撤回裁决 ${dropped.id}：${dropped.reason}`,
-							"账上行不删，只标 dropped；它的 check 不再要求满足。",
-							"它管的那组审计规则现在没有出处了：下一次审计会报 rule.dropped.uncovered，把那几组规则删掉，或让一条现役裁决接管。"
-						].join("\n")
-					};
-				} catch (error) {
-					return {
-						kind: "error",
-						text: `撤回失败：${error instanceof Error ? error.message : String(error)}`
-					};
-				}
-			}
-			if (quote === "") return {
-				kind: "error",
-				text: [
-					"用法：/ros-rule <一句话>",
-					"例：/ros-rule 只用公开数据集，不碰需要申请的数据",
-					"撤回一条：/ros-rule drop r-003 那条约束要申请的数据源已经不用了",
-					"原话会被逐字记住：这一句既是 quote，也是 rule。人可以之后在文件里把它改成更好检查的写法。"
-				].join("\n")
-			};
-			let target;
 			try {
-				target = await host.resolveTarget(invocation.agent.id);
-			} catch (error) {
-				return {
-					kind: "error",
-					text: targetErrorText(error)
-				};
-			}
-			try {
-				const ruling = await appendRuling(target.root, target.entry.id, quote);
-				await appendEvent(target.root, {
-					type: "ruling.add",
-					actor: "human",
-					project: target.entry.id,
-					generated: [RULINGS_PATH],
-					data: {
-						id: ruling.id,
-						total: ruling.total
-					}
-				}).catch(() => void 0);
 				return {
 					kind: "success",
-					text: [
-						`已记入裁决 ${ruling.id}：${quote}`,
-						`文件：${RULINGS_PATH}（第 ${String(ruling.total)} 条）· scope=global · check=manual（ref 待补）`,
-						"人可以随时在文件里改 rule 的写法，或把 check 指到一条审计规则；旧行不删。"
-					].join("\n")
+					text: await requirements(await host.resolveTarget(invocation.agent.id), name, invocation.rawInput.trim(), questions(invocation))
 				};
-			} catch (error) {
+			} catch (e) {
 				return {
 					kind: "error",
-					text: `写入裁决账失败：${error instanceof Error ? error.message : String(error)}`
+					text: errorText(e)
 				};
 			}
 		}
@@ -13778,6 +13828,22 @@ function registerCommands(registry, host) {
 				text: `文件已改名，但登记表没写成：${errorText(error)}。改 .research-os/registry.yaml 的 id 与 root 后重试`
 			};
 		}
+		if (from === to) {
+			await noteLedger(info.absolute, {
+				type: "project.rename",
+				actor: "human",
+				project: to,
+				data: {
+					from,
+					to,
+					title
+				}
+			});
+			return {
+				kind: "success",
+				text: "标题已改为“" + title + "”。项目目录保持不变。"
+			};
+		}
 		const adoption = await moveAdoptionRecord(workspace.path, from, to);
 		const selected = (await readSelection(workspace.path))?.project === from;
 		let selectionNote = selected ? "选择：当前项目就是它，已跟着改成新 id" : "选择：当前项目不是它，没动";
@@ -13818,7 +13884,7 @@ function registerCommands(registry, host) {
 	*/
 	const moveProjectVerb = async (host, agentId, input) => {
 		const { head: id, rest: afterId } = firstToken(input);
-		const { head: dir } = firstToken(afterId);
+		const dir = afterId.trim();
 		if (id === "" || dir === "") return {
 			kind: "error",
 			text: usage
@@ -13880,7 +13946,7 @@ function registerCommands(registry, host) {
 	const adoptProject = async (host, invocation, input) => {
 		const agentId = invocation.agent.id;
 		const { head: id, rest: afterId } = firstToken(input);
-		const { head: dir, rest: afterDir } = firstToken(afterId);
+		const { head: dir, rest: afterDir } = pathAndTitle(afterId);
 		if (id === "" || dir === "") return {
 			kind: "error",
 			text: usage
@@ -13913,11 +13979,11 @@ function registerCommands(registry, host) {
 		}
 		if (!info.exists) return {
 			kind: "error",
-			text: `目录不存在：${info.root}。新目录用 /ros-project new ${id} ${dir}${title === "" ? "" : ` ${title}`}`
+			text: `目录不存在：${info.root}。新目录用 /ros-new`
 		};
 		if (info.empty) return {
 			kind: "error",
-			text: `目录是空的：${info.root}。空目录用 /ros-project new 建新项目，adopt 只接手已有内容的目录`
+			text: `目录是空的：${info.root}。空目录用 /ros-new 建新项目，/ros-adopt 只接手已有内容的目录`
 		};
 		const scan = await scanProject(workspace.path, info.root);
 		if (scan.truncated) return {
@@ -14030,9 +14096,11 @@ function registerCommands(registry, host) {
 	* `plan.md`, files the data, retires what died. Files are still not moved by
 	* the kernel: `adopt` owns copying, `rebuild` owns reading.
 	*/
-	const rebuildProject = async (host, invocation, input) => {
+	const rebuildProject = async (host, invocation, input, repairOnly = false) => {
 		const agentId = invocation.agent.id;
-		const { head: id, rest: mode } = firstToken(input);
+		const { head: id, rest: requested } = firstToken(input);
+		if (requested === "--repair") repairOnly = true;
+		const mode = repairOnly ? "" : requested;
 		if (mode && mode !== "--preview" && mode !== "--rewrite") return {
 			kind: "error",
 			text: "用法 /ros-project rebuild <id> [--preview 或 --rewrite]。没有修改项目。"
@@ -14082,7 +14150,7 @@ function registerCommands(registry, host) {
 			const summary = rebuildSummary(report.summary);
 			if (mode === "--preview") return {
 				kind: "success",
-				text: "只读预览 · " + entry.id + "\n" + summary + "\n确认后由人输入 /ros-project rebuild " + entry.id + " --rewrite"
+				text: "只读预览 · " + entry.id + "\n" + summary + "\n未修改项目。"
 			};
 			if (entry.lifecycle !== "active") return {
 				kind: "error",
@@ -14162,6 +14230,10 @@ function registerCommands(registry, host) {
 		}
 		if (check.unmapped.length > 0) lines.push(`没有归处的文件（这一回合会读它们，不会删）：${check.unmapped.slice(0, 6).join("、")}${check.unmapped.length > 6 ? " 等" : ""}`);
 		lines.push("内核这一半到此为止：目录、阶段名、两本账已就位，结论一个字没动，也没有拿模板冒充方案。");
+		if (repairOnly) return {
+			kind: "success",
+			text: "结构检查与修复完成。未启动文稿整理。\n" + lines.slice(0, -1).join("\n")
+		};
 		await startRebuildTurn(invocation, workspace, entry, "重建", check.unmapped, lines);
 		return { kind: "success" };
 	};
@@ -14173,15 +14245,18 @@ function registerCommands(registry, host) {
 	* the gated `.research-os/` surface. Without this command there is no legal
 	* way to start a real project at all.
 	*/
-	disposers.push(registry.register({
+	const projectCommand = {
 		name: "ros-project",
-		description: "登记、接管、改名、搬迁、重建或删除项目：new / adopt / rename / move / rebuild / remove",
-		input: { hint: "new my-proj projects/my-proj 我的课题 · rename my-proj agent-guard · rebuild agent-guard" },
+		description: "项目列表和管理导航。旧版带参数命令仍可使用。",
+		input: { hint: "留空查看项目和独立命令" },
 		async handler(invocation) {
 			const { head: verb, rest: afterVerb } = firstToken(invocation.rawInput);
 			if (verb === "") return {
-				kind: "error",
-				text: usage
+				kind: "success",
+				text: [(await useCommand.handler({
+					...invocation,
+					ask: void 0
+				})).text, ...navigation.split("\n").slice(-2)].join("\n")
 			};
 			if (verb === "rename") return await renameProject(host, invocation.agent.id, afterVerb);
 			if (verb === "move") return await moveProjectVerb(host, invocation.agent.id, afterVerb);
@@ -14231,7 +14306,7 @@ function registerCommands(registry, host) {
 				text: `只支持 new、adopt、rename、move、rebuild、remove。\n${usage}`
 			};
 			const { head: id, rest: afterId } = firstToken(afterVerb);
-			const { head: dir, rest: afterDir } = firstToken(afterId);
+			const { head: dir, rest: afterDir } = pathAndTitle(afterId);
 			if (!isProjectId(id)) return {
 				kind: "error",
 				text: `项目 id 非法："${id}"。只允许小写字母、数字与连字符，例如 agent-guard。`
@@ -14269,6 +14344,10 @@ function registerCommands(registry, host) {
 					text: `目录里已有一个项目（id=${existingId}）。接管请换新目录，或人工处理 ${info.root}/project.yaml。`
 				};
 			}
+			if (info.exists && (await readdir(info.absolute)).length) return {
+				kind: "error",
+				text: "目录已有内容，请用 /ros-adopt 接管。"
+			};
 			const title = afterDir.trim() === "" ? id : afterDir.trim();
 			try {
 				await ensureScaffold(info.absolute, {
@@ -14303,7 +14382,99 @@ function registerCommands(registry, host) {
 				].join("\n")
 			};
 		}
-	}));
+	};
+	disposers.push(registry.register(projectCommand));
+	const projectActions = {
+		"ros-new": "新建项目",
+		"ros-adopt": "接管已有目录",
+		"ros-rebuild": "预览并选择整理范围",
+		"ros-rename": "修改当前项目的标题",
+		"ros-move": "搬迁当前项目",
+		"ros-remove": "删除当前项目及目录"
+	};
+	for (const name of Object.keys(projectActions)) {
+		const description = projectActions[name];
+		disposers.push(registry.register({
+			name,
+			description,
+			input: { hint: "可省略，按会话提示选择" },
+			async handler(invocation) {
+				try {
+					const ask = questions(invocation);
+					const arg = invocation.rawInput.trim();
+					const submit = (line) => projectCommand.handler({
+						...invocation,
+						rawInput: line
+					});
+					const confirm = async (detail) => {
+						const yes = "确认" + description;
+						if (await ask(detail, ["取消", yes]) !== yes) throw Error("已取消，项目未变。");
+					};
+					if (name === "ros-new" || name === "ros-adopt") {
+						const adopt = name === "ros-adopt";
+						const workspace = await host.resolveWorkspace(invocation.agent.id);
+						const title = (arg || await ask("项目名称是什么？")).trim();
+						if (/[\r\n]/.test(title)) throw Error("项目名称请写在一行。");
+						const id = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 48).replace(/^-|-$/g, "") || "project-" + createHash("sha256").update(title).digest("hex").slice(0, 10);
+						const suggested = "research/" + (/^[\p{L}\p{N} _-]+$/u.test(title) && /[^\x00-\x7f]/.test(title) ? title : id);
+						const choose = adopt ? "" : await ask("在哪里新建“" + title + "”？", [
+							suggested,
+							"自选目录",
+							"取消"
+						]);
+						if (choose === "取消") throw Error("已取消，项目未变。");
+						const dir = choose === suggested ? suggested : (await ask(adopt ? "要接管哪个已有目录？请填写工作区内的相对路径。" : "请填写工作区内的新目录。")).trim();
+						const info = await normalizeProjectRoot(workspace.path, dir);
+						if (!adopt && info.exists && (await readdir(info.absolute)).length) throw Error("目录已有内容，请用 /ros-adopt 接管。");
+						const priorId = adopt && info.exists ? (await readProjectYaml(info.absolute))?.id : void 0;
+						await confirm(description + " · " + title + "\n" + info.absolute);
+						if ((await host.resolveWorkspace(invocation.agent.id)).path !== workspace.path) throw Error("工作区已变化，请重新发起。");
+						return submit([
+							adopt ? "adopt" : "new",
+							typeof priorId === "string" && isProjectId(priorId) ? priorId : id,
+							JSON.stringify(dir),
+							title
+						].join(" "));
+					}
+					const { entry, root, workspace } = await host.resolveTarget(invocation.agent.id);
+					const checkTarget = async () => {
+						const current = await host.resolveTarget(invocation.agent.id);
+						if (current.workspace.path !== workspace.path || current.entry.id !== entry.id || current.root !== root || current.entry.title !== entry.title) throw Error("当前项目已变化。请重新核对项目后操作。");
+					};
+					const display = (entry.title || entry.id) + "\n" + root;
+					if (name === "ros-rebuild") {
+						const preview = await rebuildProject(host, invocation, entry.id + " --preview");
+						if (preview.kind === "error" || !invocation.ask || /仅看|预览|只读|preview/i.test(arg)) return preview;
+						const choice = await ask(display + "\n" + preview.text, [
+							"仅预览",
+							"只修复结构",
+							"整理历史材料",
+							"改写活动文稿"
+						]);
+						if (choice === "仅预览") return preview;
+						await checkTarget();
+						return rebuildProject(host, invocation, entry.id + (choice === "改写活动文稿" ? " --rewrite" : ""), choice === "只修复结构");
+					}
+					if (name === "ros-remove") {
+						await confirm("将永久删除整个项目目录和登记记录。\n" + display);
+						await checkTarget();
+						return submit("remove " + entry.id);
+					}
+					const rename = name === "ros-rename";
+					const value = (arg || await ask(rename ? "新标题是什么？" : "要移到工作区内哪个相对目录？")).trim();
+					if (/[\r\n]/.test(value)) throw Error("请写在一行。");
+					await confirm(display + "\n" + (rename ? "新标题：" : "新目录：") + value);
+					await checkTarget();
+					return submit(rename ? "rename " + entry.id + " " + entry.id + " " + value : "move " + entry.id + " " + value);
+				} catch (e) {
+					return {
+						kind: "error",
+						text: errorText(e)
+					};
+				}
+			}
+		}));
+	}
 	return disposers;
 }
 // lib/types/policy/gate.js
@@ -14776,7 +14947,7 @@ async function projectRootsOf(workspacePath) {
 const NOT_JOINED_TOOL_TEXT = [
 	"这个工作区不是 Research OS 项目（没有 .research-os/registry.yaml），框架在这里不生效，什么也没改。",
 	"请按这个项目自己的文档继续；不要调用 /ros-* 或 research_* 工具。",
-	"要把它变成科研项目，需要人类在会话里输入：/ros-project new <id> <目录> [标题]"
+	"要把它变成科研项目，请本人在会话里用 /ros-new 或 /ros-adopt"
 ].join("\n");
 /**
 * A permit names a skill *and* the project it was opened for. Switching projects
@@ -14800,9 +14971,9 @@ async function rootOf(workspace, entry) {
 	"- Inside a project, the write channel opens only when the human types a `/ros-*` command. Without one, contract files are read-only: a direct write/edit/shell there is refused, so read and report instead of retrying.",
 	"- Inside an armed turn, call `research_context` for stage/gate/plan/rulings, and write contract files with `research_write_artifact` passing `skill` = the armed skill.",
 	"- `other/` and paths outside project roots are unrestricted: put scripts and data there freely.",
-	"- Stage and the ledgers are human authority. Never edit project.yaml stage: the human passes with `/ros-pass`, rolls back with `/ros-back <理由>`. Never decide for the human: their words are transcribed verbatim into `rulings/rulings.yaml` (they type `/ros-rule <一句话>`, or `/ros-rule drop <id> <理由>` to retire a rule whose accident can no longer happen); every ruling should then carry an `accident` line, and `quote`/`rule` stay untouchable. There is no approval card and no open decision.",
+	"- 人类本人用 /ros-pass 推进、/ros-back 回退。/ros-rule 只读。只有人能用 /ros-add-rule、/ros-edit-rule、/ros-drop-rule 变更要求。禁止从闲聊、建议、临时选择和旧回退理由推断新要求。",
 	"- `plan.md` is the only plan and describes only the current one: no history, no alternatives, no archive section. It can be revised in any stage: the channel bumps `version`, claims re-declare, evidence keeps its version. A dead route leaves one lesson in `lessons/lessons.yaml` (route / why / cite / revive_if / salvaged) and its files are deleted by `research_retire`, after the useful fragments have been written into an ordinary note. Numbers the route produced stay in `evidence/frozen.yaml` tagged `retired_by`: quotable in prose, never support. Never keep debris with an `archived` label: a project that keeps every route it tried stops having a plan.",
-	"- Creating a project is human-only too: point the human at `/ros-project new <id> <dir> [title]`. When they ask \"what next\", the answer is `/ros-next`.",
+	"- Creating a project is human-only too: point the human at `/ros-new`. When they ask \"what next\", the answer is `/ros-next`.",
 	"- `research_pass` and `research_back` always refuse; they exist only to return that pointer.",
 	"- 接受原实验判决，主动提出能检验新解释的方法改进。涉及去留时，请比较不同选择，说明推荐理由、代价及改变判断所需的证据，留给研究者选择。",
 	`- ${VOICE_RECEIPT}`,
@@ -14812,7 +14983,7 @@ async function rootOf(workspace, entry) {
 	"- Read the human in three layers: goals/constraints are binding; domain judgements may be questioned with evidence; method guesses are replaceable and must not be executed as a spec.",
 	"- Fix audit errors (contract contradictions) before producing anything new; a project that contradicts itself does not need more files.",
 	"- Scheduling is the human's: never plan by stage duration or by \"N days left, so skip X\". A duration is admissible only when extrapolated from a recorded run (run.yaml `cost.wall_seconds`, or a measured number the human gave you) and you cite it; otherwise state resources (calls, data, compute, approvals) and let the human plan.",
-	"- 会话记忆：`handoff.md` 是每个阶段的必需交付，记着上一轮做到哪、卡在哪、下一步做什么；开工简报会带它。新会话开始先读 `handoff.md`（或让人敲 `/ros-session` 接手），收工前让人敲 `/ros-session` 记录一份。",
+	"- 会话记忆：`handoff.md` 是每个阶段的必需交付，记着上一轮做到哪、卡在哪、下一步做什么；开工简报会带它。新会话开始先读 `handoff.md`（或让人敲 `/ros-session` 接手），收工前让人敲 `/ros-save` 记录一份。",
 	`- Commands: ${COMMAND_NAMES.map((name) => `/${name}`).join(" ")}.`
 ].join("\n");
 /** Both hosts own session identity and project resolution. The tool bodies and
@@ -15033,7 +15204,8 @@ function registerResearchTools(host) {
 			const stageWarnings = [];
 			const skillStage = String(start.skill.stage);
 			if (skillStage !== "any" && skillStage !== kernel.project.stage) stageWarnings.push(`该 skill 面向 ${skillStage} 阶段，当前是 ${kernel.project.stage}；除非用户明确要求，请回到 ros 路由。`);
-			await appendEvent(root, {
+			const invoking = current(host.sessionId());
+			if (!isReadOnlySkill(start.skill.name) && !(invoking && isReadOnlySkill(invoking))) await appendEvent(root, {
 				type: "skill.start",
 				actor: "ai",
 				project: context.entry.id,
@@ -15049,7 +15221,7 @@ function registerResearchTools(host) {
 					stage: kernel.project.stage
 				}
 			});
-			const cardStage = skillStage === "any" ? start.skill.name.replace(/^ros-/, "") : skillStage;
+			const cardStage = start.skill.name === "ros-save" ? "session" : skillStage === "any" ? start.skill.name.replace(/^ros-/, "") : skillStage;
 			const cardLoad = loadCards();
 			const cards = cardsForStage(cardStage, cardLoad);
 			const header = [
@@ -15067,7 +15239,7 @@ function registerResearchTools(host) {
 	}));
 	host.register(defineTool({
 		name: "research_write_artifact",
-		description: "Write one Research OS contract file (plan, comparisons, rulings, lessons, frozen, claims, survey, novelty, prereg, results, verdict, paper, review, other manifest). Requires a skill armed by a /ros-* command in this turn; validates the schema and appends to the ledger. Writing plan.md works in any stage: the channel bumps its version by one when the content changes, ignores a submitted version, and records the amendment; the stage does not move. Refuses paths outside the contract, project.yaml and ledger/. Give content, or give source to copy an existing text file (a shared full-text library outside the project roots, another project's literature/text/) without carrying its bytes through the model.",
+		description: "Write one Research OS contract file (plan, comparisons, lessons, frozen, claims, survey, novelty, prereg, results, verdict, paper, review, other manifest). Requires a skill armed by a /ros-* command in this turn; validates the schema and appends to the ledger. Writing plan.md works in any stage: the channel bumps its version by one when the content changes, ignores a submitted version, and records the amendment; the stage does not move. Refuses paths outside the contract, project.yaml and ledger/. Give content, or give source to copy an existing text file (a shared full-text library outside the project roots, another project's literature/text/) without carrying its bytes through the model.",
 		parameters: {
 			path: {
 				type: "string",
@@ -15145,6 +15317,7 @@ function registerResearchTools(host) {
 			if (args.use_draft === true && (authority !== "maintain" || armed !== "ros-rebuild" || args.schema !== void 0)) return textResult("Error: 迁移草稿仅供人启动的 ros-rebuild 维护回合，格式由路径决定。");
 			if (given.length + Number(args.use_draft === true) !== 1 || args.use_draft === true && (args.source !== void 0 || args.content !== void 0)) return textResult("Error: content 与 source 必须且只能给一个：content 直接写正文，source 复制已有的全文（编号、路径、目录或一列）。");
 			const declared = typeof args.path === "string" ? args.path.trim() : "";
+			if (armed === "ros-save" && (declared !== "handoff.md" || args.source !== void 0 || args.use_draft)) return textResult("Error: /ros-save 只能写本次交接 handoff.md。");
 			if (currentPermit(host.sessionId())?.rewriteOnly) {
 				if (args.source !== void 0 || args.schema !== void 0 || !/^(?:plan\.md|handoff\.md|claims\/claims\.yaml|literature\/(?:survey|novelty)\.md|paper\/main\.tex)$/.test(declared)) return textResult("Error: 整理回合只改已有的方案、交接、主张、调研、查新和论文正文。实验与裁决保留原件。");
 				const existing = await lstat(resolve(root, declared)).catch(() => null);
@@ -15226,6 +15399,8 @@ function registerResearchTools(host) {
 				sourceNote = notes.length === 0 ? void 0 : notes.join("；");
 			}
 			const path = normalizeArtifactPath(declared);
+			if (path === "handoff.md" && armed !== "ros-save" && authority !== "maintain") return textResult("Error: 请用 /ros-save 保存交接。");
+			if (path === "rulings/rulings.yaml") return textResult("Error: 研究者要求只能由本人通过专门的会话命令变更。");
 			try {
 				assertCanWriteWith(authority, stage, path);
 			} catch (error) {
@@ -15357,6 +15532,7 @@ function registerResearchTools(host) {
 			if (armed === void 0) return textResult("Error: 清退需要一个活动 skill：请先输入 /ros-<stage> <自然语言>，例如 /ros-frame 把走不通的那条路线清掉。");
 			const claimed = typeof args.skill === "string" ? args.skill.trim() : "";
 			if (claimed !== armed) return textResult(`Error: skill 参数必须是本回合由命令启动的 "${armed}"，收到 "${claimed}"。`);
+			if (armed === "ros-save") return textResult("Error: /ros-save 只能保存交接。");
 			if (isReadOnlySkill(armed)) return textResult(`Error: ${armed} 是只读技能：这一回合只给建议，不写文件、不清退、不跑实验。要动手请另敲对应的 /ros-frame、/ros-prove 或 /ros-present。`);
 			const context = await host.target(args);
 			const mismatch = permitProjectMismatch(currentPermit(host.sessionId())?.project, context.entry.id, armed);
@@ -15557,6 +15733,7 @@ function registerResearchTools(host) {
 			if (armed === void 0) return textResult("Error: 写图需要一个活动 skill：请先输入 /ros-<stage> <自然语言>，例如 /ros-present 画主图。");
 			const claimed = typeof args.skill === "string" ? args.skill.trim() : "";
 			if (claimed !== armed) return textResult(`Error: skill 参数必须是本回合由命令启动的 "${armed}"，收到 "${claimed}"。`);
+			if (armed === "ros-save") return textResult("Error: /ros-save 只能保存交接。");
 			if (isReadOnlySkill(armed)) return textResult(`Error: ${armed} 是只读技能：这一回合只给建议，不写文件、不清退、不跑实验。要动手请另敲对应的 /ros-frame、/ros-prove 或 /ros-present。`);
 			const context = await host.target(args);
 			const figureMismatch = permitProjectMismatch(currentPermit(host.sessionId())?.project, context.entry.id, armed);
@@ -15656,6 +15833,7 @@ function registerResearchTools(host) {
 			if (armed === void 0) return textResult("Error: 跑实验要在 /ros-<stage> <要求> 里做：先敲命令开出许可，再让 AI 跑。");
 			const claimed = typeof args.skill === "string" ? args.skill.trim() : "";
 			if (claimed !== armed) return textResult(`Error: skill 参数必须是本回合由命令启动的 "${armed}"，收到 "${claimed}"。`);
+			if (armed === "ros-save") return textResult("Error: /ros-save 只能保存交接。");
 			if (isReadOnlySkill(armed)) return textResult(`Error: ${armed} 是只读技能：这一回合只给建议，不写文件、不清退、不跑实验。要动手请另敲对应的 /ros-frame、/ros-prove 或 /ros-present。`);
 			const context = await host.target(args);
 			const runMismatch = permitProjectMismatch(currentPermit(session)?.project, context.entry.id, armed);
@@ -15742,6 +15920,7 @@ function registerResearchTools(host) {
 			const session = host.sessionId();
 			const armed = current(session);
 			if (armed === void 0) return textResult("Error: 编译要在 /ros-present <要求> 里做：先敲命令开出写许可，再让 AI 编译。");
+			if (armed === "ros-save") return textResult("Error: /ros-save 只能保存交接。");
 			if (isReadOnlySkill(armed)) return textResult(`Error: ${armed} 是只读技能：这一回合只给建议，不写文件、不清退、不跑实验。要动手请另敲对应的 /ros-frame、/ros-prove 或 /ros-present。`);
 			const context = await host.target(args);
 			const compileMismatch = permitProjectMismatch(currentPermit(session)?.project, context.entry.id, armed);
@@ -15820,14 +15999,15 @@ async function locate(root) {
 		}
 		if (dirname(path) === path) break;
 	}
-	throw Error("请指定登记表中项目的确切根目录。未登记的目录请从工作区用 /ros-project adopt 接管。");
+	throw Error("请指定登记表中项目的确切根目录。未登记的目录请从工作区用 ros-adopt 接管。");
 }
 async function revision(root, registry) {
 	const hash = createHash("sha256");
 	for (const name of [
 		registry,
 		join(root, "project.yaml"),
-		join(root, "ledger/events.jsonl")
+		join(root, "ledger/events.jsonl"),
+		join(root, "rulings/rulings.yaml")
 	]) try {
 		hash.update(await readFile(name));
 	} catch (e) {
@@ -15886,9 +16066,13 @@ async function runHost(directory, action, input, ask, emit, signal) {
 	}
 	if (readers.has(action)) return execute(action, action === "research_arxiv" ? { query: input } : {});
 	const batch = action === "submit" ? parseBatch(input) : void 0;
-	const setup = batch && /^\/ros-project (?:new|adopt) [a-z0-9-]+ (\S+)(?: [^\r\n]+)?$/.exec(batch.command);
-	if (setup) assertResearchTarget(canonicalTarget((await normalizeProjectRoot(root, setup[1])).absolute));
-	const t = setup ? void 0 : await target();
+	if (batch) {
+		if (/[\r\n]/.test(batch.command)) throw Error("每次只提交一条命令。");
+		batch.command = batch.command.replace(/^\/ros-(new|adopt) /, "/ros-project $1 ");
+	}
+	const setup = batch && /^\/ros-project (?:new|adopt) [a-z0-9-]+ ("(?:[^"\\]|\\.)*"|[^"\s]+)(?: [^\r\n]+)?$/.exec(batch.command);
+	if (setup) assertResearchTarget(canonicalTarget((await normalizeProjectRoot(root, setup[1].startsWith("\"") ? JSON.parse(setup[1]) : setup[1])).absolute));
+	const t = setup || action === "projects" && (await readRegistry(root)).source !== "none" ? void 0 : await target();
 	const workspace = t?.workspace ?? {
 		path: root,
 		id: root,
@@ -15913,12 +16097,27 @@ async function runHost(directory, action, input, ask, emit, signal) {
 					brief = message.content[0].text;
 				}
 			},
-			rawInput: rest.join(" ")
+			rawInput: rest.join(" "),
+			signal,
+			...action === "human" ? { ask: async (message, choices) => {
+				await check();
+				const answer = await ask(message, { choices });
+				await check();
+				if (!answer) throw Error("未收到答复，未修改项目。");
+				if (name === "ros-move" && !choices) {
+					const path = (await normalizeProjectRoot(workspace.path, answer.trim())).absolute;
+					assertResearchTarget(canonicalTarget(path));
+				}
+				return answer;
+			} } : {}
 		});
 		if (result.kind === "error") throw Error(result.text ?? "命令未成功");
 		emit(result.text || brief || "命令完成");
 	}
 	const rebuild = "/ros-project rebuild " + t?.entry.id;
+	if (action === "rules") return command("/ros-rule");
+	if (action === "rule-history") return command("/ros-rule 历史");
+	if (action === "projects") return command("/ros-project");
 	if (action === "doctor") return command("/ros-doctor");
 	if (action === "preview") return command(rebuild + " --preview");
 	const registry = t?.read.path ?? (await readRegistry(root)).path;
@@ -15931,7 +16130,7 @@ async function runHost(directory, action, input, ask, emit, signal) {
 		if (input) throw Error("阶段与裁决只能由本人在会话里输入。");
 		checkPath("project.yaml");
 		checkPath("rulings/rulings.yaml");
-		const answer = await ask("项目 " + t.entry.id + " · " + {
+		const answer = await ask("项目 " + (t.entry.title || t.entry.id) + " · " + {
 			frame: "立题",
 			prove: "实证",
 			present: "成稿"
@@ -15941,15 +16140,21 @@ async function runHost(directory, action, input, ask, emit, signal) {
 			return;
 		}
 		const line = answer.trim();
-		if (!/^\/ros-(?:pass|(?:back|rule) [^\r\n]+)$/.test(line)) throw Error("未收到有效决定。未修改项目。");
+		if (!/^\/ros-(?:pass|back [^\r\n]+|add-rule(?: [^\r\n]+)?|edit-rule|drop-rule|rename|move|remove)$/.test(line)) throw Error("未收到有效决定。未修改项目。");
 		await check();
 		return command(line);
 	}
 	if (!batch) throw Error("用法：tools、doctor、preview、research_gate、submit 或 human");
-	const { calls, command: line } = batch;
+	const { calls } = batch;
+	const line = batch.command === "/ros-rebuild 改写" ? rebuild + " --rewrite" : batch.command === "/ros-rebuild 整理" ? rebuild : batch.command;
+	if (line === "/ros-rebuild 修复" && !calls.length) {
+		await check();
+		return command(rebuild + " --repair");
+	}
+	if (line === "/ros-save" && (calls.length !== 1 || calls[0].tool !== "research_write_artifact" || calls[0].args.path !== "handoff.md" || typeof calls[0].args.content !== "string")) throw Error("保存交接只能提交一份 handoff.md。");
 	const rewrite = line === rebuild + " --rewrite";
 	const maintenance = rewrite || line === rebuild;
-	if (setup ? calls.length > 0 : !maintenance && (!/^\/ros-(frame|prove|present|session|review)$/.test(line) || !calls.length)) throw Error("请提交当前项目的阶段、交接、评审或迁移命令。新建与接管单独提交。");
+	if (setup ? calls.length > 0 : !maintenance && (!/^\/ros-(frame|prove|present|save|review)$/.test(line) || !calls.length)) throw Error("请提交当前项目的阶段、交接、评审或迁移命令。新建与接管单独提交。");
 	if (rewrite && !calls.length) throw Error("请附上整理好的文稿。仅预览请用 preview。");
 	const skill = maintenance ? "ros-rebuild" : line.slice(1);
 	const drafts = /* @__PURE__ */ new Map();
@@ -15965,6 +16170,7 @@ async function runHost(directory, action, input, ask, emit, signal) {
 		if (issues.length) throw Error(issues.join("\n"));
 		if (typeof c.args.path === "string") {
 			const path = normalizeArtifactPath(c.args.path);
+			if (path === "handoff.md" && !maintenance && skill !== "ros-save") throw Error("请用 ros-save 保存交接。");
 			if (path.startsWith("rulings/")) throw Error("裁决只能由本人通过 research_decide 记录。");
 			checkPath(path);
 		}
@@ -16005,7 +16211,7 @@ const directory = {
 };
 const tools = [{
 	name: "research_submit",
-	description: "仅在当前科研会话已明确授权后直接执行，不再询问。仅提交本项目、本次任务的操作。预览和讨论不用。先读插件 OPERATIONS.md。插件故障只报告，不修改框架或安装副本。",
+	description: "仅在研究者显式调用对应技能并明确授权后执行。普通聊天不得提交。仅提交本项目、本次任务的操作。预览和讨论不用。先读插件 OPERATIONS.md。插件故障只报告，不修改框架或安装副本。",
 	inputSchema: {
 		type: "object",
 		additionalProperties: false,
@@ -16018,7 +16224,7 @@ const tools = [{
 			directory,
 			command: {
 				type: "string",
-				description: "如 /ros-prove、/ros-session、/ros-project rebuild example --rewrite"
+				description: "如 /ros-prove、/ros-save、/ros-rebuild 改写"
 			},
 			calls: {
 				type: "array",
@@ -16048,7 +16254,7 @@ const tools = [{
 	}
 }, {
 	name: "research_decide",
-	description: "研究者明确要求检查表单、推进、回退、记录或撤回裁决时使用。只能由本人在会话表单中选择。未收到决定时停止，不自动重试。",
+	description: "研究者明确要求检查表单、推进、回退、新增、修改、撤回要求或管理当前项目时使用。只能由本人在会话表单中选择。未收到决定时停止，不自动重试。",
 	inputSchema: {
 		type: "object",
 		additionalProperties: false,
@@ -16078,10 +16284,14 @@ async function serve() {
 	let active;
 	let controller = new AbortController();
 	let pending;
-	const ask = async (message) => {
+	const ask = async (message, field) => {
 		controller.signal.throwIfAborted();
 		if (!forms) throw Error("当前会话不支持研究者决定表单。未修改项目。请在支持 MCP 表单的 Codex 主会话中操作，或由本人使用 DSH 会话命令。");
-		const properties = {
+		const properties = field ? { choice: {
+			type: "string",
+			title: field.choices ? "请选择" : "请填写",
+			...field.choices ? { enum: field.choices } : {}
+		} } : {
 			choice: {
 				type: "string",
 				title: "你的决定",
@@ -16089,19 +16299,18 @@ async function serve() {
 					"仅检查会话表单",
 					"推进阶段",
 					"回退阶段",
-					"记录裁决",
-					"撤回裁决"
+					"新增要求",
+					"修改要求",
+					"撤回要求",
+					"修改项目标题",
+					"搬迁项目",
+					"删除项目"
 				]
-			},
-			ruling_id: {
-				type: "string",
-				title: "撤回的裁决编号（仅撤回时填写）",
-				description: "例如 r-003"
 			},
 			note: {
 				type: "string",
-				title: "理由或裁决原话",
-				description: "推进可留空。回退和撤回请写理由。"
+				title: "新增要求的完整原文，或回退阶段的理由",
+				description: "其他操作请留空。修改与撤回时会显示要求原文。"
 			}
 		};
 		const sent = Date.now();
@@ -16135,24 +16344,24 @@ async function serve() {
 		if (answer?.action === "cancel") throw Error("会话返回 cancel" + timing + "，本次操作已停止。未修改项目。");
 		if (answer?.action === "decline") throw Error("会话返回 decline" + timing + "，未收到研究者决定。未修改项目。此回执无法区分本人拒绝与宿主自动拒绝。若未见表单，请在 Codex 主会话选择按需审批（on-request）并允许 MCP 表单。等待本人明确要求后再发起。也可由本人在 DSH 会话中操作。");
 		if (answer?.action !== "accept" || typeof answer.content?.choice !== "string") throw Error("研究者决定表单没有返回有效答复。未修改项目。");
-		const content = answer.content;
-		const note = typeof content?.note === "string" ? content.note.trim() : "";
-		const ruling = typeof content?.ruling_id === "string" ? content.ruling_id.trim() : "";
-		if (ruling && content?.choice !== "撤回裁决") throw Error("填写裁决编号时请选择撤回裁决。未修改项目。");
-		if (content.choice === "仅检查会话表单") return null;
-		if (content.choice === "推进阶段") {
-			if (note) throw Error("推进阶段无需填写理由。请核对操作。未修改项目。");
-			return "/ros-pass";
+		const { choice, note } = answer.content;
+		if (Object.keys(answer.content).some((key) => !Object.hasOwn(properties, key))) throw Error("表单包含未请求的字段，未修改项目。");
+		if (field) {
+			if (field.choices && !field.choices.includes(choice)) throw Error("请在当前选项中选择。未修改项目。");
+			return String(choice);
 		}
-		if (!note || /[\r\n]/.test(note)) throw Error("请用一行写下理由或裁决原话。未修改项目。");
-		if (content?.choice === "回退阶段") return "/ros-back " + note;
-		if (ruling) {
-			if (!/^r-\d{1,6}$/i.test(ruling) || /^r-\d+\s/i.test(note)) throw Error("请单独填写一个裁决编号，理由栏只写理由。未修改项目。");
-			return "/ros-rule drop " + ruling + " " + note;
-		}
-		if (content?.choice === "撤回裁决" && /^r-\d{1,6}\s+.+$/i.test(note)) return "/ros-rule drop " + note;
-		if (content?.choice === "记录裁决" && !/^drop\s+/i.test(note)) return "/ros-rule " + note;
-		throw Error("请核对操作和裁决编号。未修改项目。");
+		const text = typeof note === "string" ? note.trim() : "";
+		if (/[\r\n]/.test(text) || text && choice !== "回退阶段" && choice !== "新增要求") throw Error("请核对决定与原文。未修改项目。");
+		if (choice === "仅检查会话表单") return null;
+		if (choice === "推进阶段") return "/ros-pass";
+		if (choice === "回退阶段" && text) return "/ros-back " + text;
+		if (choice === "新增要求") return "/ros-add-rule " + text;
+		if (choice === "修改要求") return "/ros-edit-rule";
+		if (choice === "撤回要求") return "/ros-drop-rule";
+		if (choice === "修改项目标题") return "/ros-rename";
+		if (choice === "搬迁项目") return "/ros-move";
+		if (choice === "删除项目") return "/ros-remove";
+		throw Error("请核对操作，回退时需填写理由。未修改项目。");
 	};
 	async function invoke(id, params) {
 		const out = [];
@@ -16247,6 +16456,9 @@ try {
 	else {
 		if (!directory || ![
 			"tools",
+			"rules",
+			"rule-history",
+			"projects",
 			"doctor",
 			"preview",
 			"research_state",

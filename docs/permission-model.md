@@ -45,10 +45,13 @@ W_s < W⊤ < H
 
 ```
 /ros-frame /ros-prove /ros-present     W_s        s = 当前阶段
-/ros-review /ros-session               W_s
-/ros-next                             0
+/ros-review                            W_s
+/ros-save                              仅 handoff.md
+/ros /ros-next /ros-check /ros-session /ros-rule  0
 /ros-doctor /ros-use                   0
-/ros-rule /ros-pass /ros-back          H
+/ros-add-rule /ros-edit-rule /ros-drop-rule /ros-pass /ros-back H
+/ros-new /ros-rename /ros-move /ros-remove H
+/ros-adopt /ros-rebuild                H + 按选择打开维护回合
 /ros-project new|rename|move|remove    H
 /ros-project adopt|rebuild             H（内核）+ 打开 W⊤ 回合
 /ros-enable /ros-disable               H
@@ -158,7 +161,8 @@ S1 不成立的表现就是「技能被限制到完不成功能」；S2 不成�
 
 ```
 ros-frame     三个阶段够用
-ros-session   三个阶段够用
+ros-session   只读接手
+ros-save      仅交接
 ros-prove     立题段拒（应然），实证段起够用
 ros-present   立题与实证段拒（应然），成稿段起够用
 ros-review    manifest 写 stage: any，唯一产物 reviews/*/review.md 归成稿段

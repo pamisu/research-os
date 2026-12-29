@@ -3,7 +3,9 @@ name: ros-rebuild
 description: 用户要在原目录迁移旧版 Research OS 项目、清理旧方案、重写活动文档或预览保留和删除清单时使用。保留原证据，可在 Codex 完成正式迁移。
 ---
 
-在原项目或包含登记表的工作区运行。原目录还没有 project.yaml 时，按用户要求先只读盘点或用 ros-project 接管。以下命令的 work.mjs 位于本技能目录上两级，使用绝对路径。项目不明确时先定位，多个项目不能猜。若用户要求只读或只说扫描、预览，不写任何文件。
+在原项目或包含登记表的工作区运行。原目录还没有 project.yaml 时，按用户要求先只读盘点或用 ros-adopt 接管。以下命令的 work.mjs 位于本技能目录上两级，使用绝对路径。项目不明确时先定位，多个项目不能猜。若用户要求只读或只说扫描、预览，不写任何文件。
+
+先展示预览。未指定范围时在会话中请本人选择仅预览、只修复结构、整理历史材料或改写活动文稿。未选择不写入，按 OPERATIONS.md 提交，保留原证据。
 
 ## 盘点
 
@@ -25,4 +27,4 @@ description: 用户要在原目录迁移旧版 Research OS 项目、清理旧方
 
 用户明确要求准备迁移时，在**原项目路径**按文件提交完整 UTF-8 草稿。用标准输入传给 `node "<插件根>/work.mjs" "<项目目录>" --draft 文件名 保存版本`。PowerShell 管道先设 `$OutputEncoding = [Text.UTF8Encoding]::new($false)`。只处理已有的 plan.md、handoff.md、literature/survey.md、literature/novelty.md、claims/claims.yaml 和 paper/main.tex。保留所有结构字段，方案版本由共用写入工具处理。草稿存放在 other/rebuild-drafts，明确告知它还没有取代原件。
 
-要求正式迁移时，读插件根目录 OPERATIONS.md。先用 doctor 核对结构。缺目录或旧阶段需单独修复，未登记先用 ros-project 接管。研究者已明确授权的文稿，按方案、主张、其他文稿、交接顺序组成一批，直接用会话工具 research_submit 提交，command 为 /ros-project rebuild 项目编号 --rewrite。已有草稿用 use_draft，无草稿可直接给完整 content。插件先备份，再通过 research_write_artifact 写入并记账。逐项核查版本和门禁，报告备份路径和未完成项。
+要求正式迁移时，读插件根目录 OPERATIONS.md。先用 doctor 核对结构。缺目录或旧阶段需单独修复，未登记先用 ros-adopt 接管。研究者已明确授权的文稿，按方案、主张、其他文稿、交接顺序组成一批，直接用会话工具 research_submit 提交，command 为 /ros-rebuild 改写。已有草稿用 use_draft，无草稿可直接给完整 content。插件先备份，再通过 research_write_artifact 写入并记账。逐项核查版本和门禁，报告备份路径和未完成项。

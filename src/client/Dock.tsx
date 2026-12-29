@@ -563,7 +563,7 @@ export function Dock() {
                       {state.structure.fixed ? null : (
                         <div className="ros-gate-row is-warn">
                           <span>结构</span>
-                          <div>固定目录不完整；在会话里输入 <code>/ros 补齐固定结构</code>。</div>
+                          <div>固定目录不完整；在会话里输入 <code>/ros-rebuild</code>。</div>
                         </div>
                       )}
                     </>

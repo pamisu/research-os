@@ -738,7 +738,7 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
         `交接已经落后：${age.reasons.join('；')}`,
         [HANDOFF_PATH],
         'handoff',
-        '收工前用 /ros-session 重写一份；下一个会话开工先读它，读到的必须是现在',
+        '收工前用 /ros-save 重写一份；下一个会话开工先读它，读到的必须是现在',
       ))
     }
   } else if (events.total >= 30) {
@@ -748,7 +748,7 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
       `项目已经有 ${String(events.total)} 条事件，还没有 handoff.md：下一个会话只能从文件重新推断上下文`,
       [HANDOFF_PATH],
       'handoff',
-      '用 /ros-session 记一份交接：三节，一页以内',
+      '用 /ros-save 记一份交接：三节，一页以内',
     ))
   }
   if (input.lessons.legacy) {
@@ -759,7 +759,7 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
       `教训账还是旧格式（${LEGACY_REJECTIONS_PATH}）：内容能读，但没有 retired_plan 与 salvaged`,
       [LEGACY_REJECTIONS_PATH, LESSONS_PATH],
       'lesson.migrate',
-      '跑 /ros-project rebuild：把旧的否决逐条转成教训，补上它淘汰时的方案版本和碎片去向；旧文件随后删除',
+      '跑 /ros-rebuild：把旧的否决逐条转成教训，补上它淘汰时的方案版本和碎片去向；旧文件随后删除',
     ))
   }
   if (input.lessons.parseErrors > 0) {
@@ -2411,7 +2411,7 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
     }
     // 没有事故出处的规则只会增。写上它防的是哪次观测，日后才有可能因为
     // "那件事再没发生过"而删掉一条；删不掉的规则集，最后没人读。
-    if (ruling.accident === '') {
+    if (ruling.accident === '' && ruling.checkKind === 'audit') {
       checked.push('ruling.accident')
       report(makeIssue(
         'ruling.accident.missing',
@@ -2419,7 +2419,7 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
         `裁决 ${ruling.id} 没有 accident：说不出这条规则对应哪次事故或哪次观测`,
         ['rulings/rulings.yaml'],
         requirement,
-        '用 research_write_artifact 给 rulings/rulings.yaml 补一行 accident，写那次观测（哪个数、哪份文件、哪次回退）；quote 与 rule 不能改',
+        '请研究者核对旧检查依据。助手不得改写要求表。',
       ))
     }
   }

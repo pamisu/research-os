@@ -1,6 +1,6 @@
 # Research OS 双端说明书
 
-**日常使用只需一个项目目录。** 在 Codex 打开含 `project.yaml` 的文件夹。在 DSH 打开登记它的工作区，用 `/ros-use 项目编号` 选中同一个项目。两边读的是同一份方案、原始数据和正式交接，不需要导出或复制。
+**日常使用只需一个项目目录。** 在 Codex 打开含 `project.yaml` 的文件夹。在 DSH 打开登记它的工作区，用 `/ros-use` 选中同一个项目。两边读的是同一份方案、原始数据和正式交接，不需要导出或复制。
 
 下文用 `example` 作为项目编号。请替换为 `project.yaml` 里的 `id`。首次升级后，打开新的 Codex 会话。若已经运行 DSH，先结束手头工作，再重启原来的服务。
 
@@ -10,19 +10,26 @@
 
 | 我想做什么 | 可以直接发给 Codex |
 |---|---|
-| 新建 | 用 ros-project 在 research/example 新建编号为 example 的项目，题目是…… |
-| 接管没有登记的旧目录 | 用 ros-project 接管 research/example，保留现有材料，告诉我哪些文件还没有归类 |
+| 新建 | 用 ros-new 在 research/example 新建编号为 example 的项目，题目是…… |
+| 接管没有登记的旧目录 | 用 ros-adopt 接管 research/example，保留现有材料，告诉我哪些文件还没有归类 |
 | 预览迁移 | 用 ros-rebuild 只读检查这个项目。哪些旧说明还会影响现在的选择？ |
 | 正式迁移 | 用 ros-rebuild 在原目录完成迁移。逐章核读，删掉重复和失效的文字，按原证据改写，保留研究决定和实验原判。备份后正式提交并核对版本 |
 | 更新方案 | 用 ros-frame 按我选的方案正式更新 plan.md，解释哪些旧证据还可沿用 |
 | 运行实验 | 用 ros-prove 复核预注册和运行预算，正式运行我选择的实验，核对产出的文件和数字，先讲结果，再讨论判决 |
 | 成稿 | 用 ros-present 更新论文和主图，编译 PDF，指出结论对应的实验和分母 |
-| 交接 | 用 ros-session 正式更新 handoff.md，把我的决定和待验证的想法分开 |
-| 阶段与裁决 | 用 ros-project 检查当前阶段，符合条件就让我决定是否推进 |
+| 交接 | 用 ros-save 正式更新 handoff.md，把我的决定和待验证的想法分开 |
+| 阶段与裁决 | 用 ros-pass 检查当前阶段，符合条件就让我决定是否推进 |
 
 讨论和预览不会提交文稿。你已经明确授权的操作，Codex 说明影响后直接执行。比如你说“按刚才的清单迁移，不启动实验”，插件会备份并写入清单中的文稿，不会再要求你确认或启动实验。
 
-要切换阶段或记录裁决，直接说“我要推进阶段”或“我要记一条裁决”。在对话里选择操作。推进前会检查材料，回退理由和裁决由你填写。只问“现在能推进吗”会先说明依据。
+要推进或回退阶段，请分别选择 `ros-pass` 或 `ros-back`。
+
+研究者要求以 `rulings/rulings.yaml` 中本人确认的原话为准。请用 `/ros-rule` 查看。讨论、临时指令、设计选择和回退理由都不会新增要求。旧版从回退自动生成的记录单独列出供本人核对，保留原件，派生解释不再作为约束。
+
+- `/ros-add-rule` 登记本人原话。请在原文中明确适用范围。在 DSH 中直接附上原话就会登记。
+- `/ros-edit-rule` 让本人选择原文、输入新内容、核对差异并确认。旧记录保留并指向新记录。旧许可不会自动转移到新内容。
+- `/ros-drop-rule` 让本人选择原文，填写理由，确认后停止使用。用 `/ros-rule 历史` 复核原话与变更。
+- Codex 通过 `research_decide` 让本人选择操作和填写内容。DSH 由本人输入会话命令，缺少的信息通过当前会话提问。未收到有效选择、取消或等待期间要求表发生变化时停止。
 
 **运行环境。** Codex 直接调用插件内的 Node 程序。实验使用当前系统的命令和依赖。如果 Python 环境在 Ubuntu，先核对 WSL 中的项目路径和依赖，让助手在实验命令里明确使用 WSL。TeX 只装在 Ubuntu 时，告诉助手用 WSL Ubuntu 编译。只有阶段和裁决需要会话支持本人输入。详见[执行入口](../codex/OPERATIONS.md)。
 
@@ -77,22 +84,23 @@
 
 ## 每天怎样切换
 
-例如，上午在 Codex 讨论方法，结束时说“保存今天的讨论，标明我选了什么，哪些仍是设想”。下午在 DSH 选中同一项目，输入 `/ros-session 接手`。交接时请助手核对讨论和正式材料。正式运行结束后，用 `/ros-session` 更新交接。回到 Codex 后说“接手项目，对照上次讨论看哪些判断变了”。
+**先选动作，再说任务。** 普通聊天只用于讨论。想接手就选 `ros-session`，要保存时另选 `ros-save`。在 Codex 技能菜单搜索名称，或输入 `$research-os:ros-session`。DSH 在会话输入 `/ros-session`。忘记名称时用 `ros` 查看分组导航。
 
-| 我想做什么 | Codex 技能 | DSH 命令 |
+| 想做什么 | DSH 命令 | 这一步会做什么 |
 |---|---|---|
-| 直接提问、按阶段继续 | `research` | `/ros` |
-| 看进展、选择下一步 | `ros-next` | `/ros-next` |
-| 接手、保存讨论 | `ros-session` | `/ros-session` |
-| 调研、查新、设计方法 | `ros-frame` | `/ros-frame` |
-| 设计实验、解释结果 | `ros-prove` | `/ros-prove` |
-| 准备论文和审稿回复 | `ros-present` | `/ros-present` |
-| 评审研究或稿件 | `ros-review` | `/ros-review` |
-| 检查阅读体验 | `ros-check` | `/ros-check` |
-| 新建、接管、阶段与裁决 | `ros-project` | `/ros-project`、`/ros-pass`、`/ros-back`、`/ros-rule` |
-| 迁移旧文档 | `ros-rebuild` | `/ros-project rebuild`，按上表选模式 |
+| 导航或提问 | `/ros` | 空输入显示导航，附上问题只读讨论 |
+| 接手与保存 | `/ros-session`、`/ros-save` | 接手时只读，保存只写交接 |
+| 立题、实证、成稿 | `/ros-frame`、`/ros-prove`、`/ros-present` | 只执行点名的研究任务 |
+| 审查与讨论 | `/ros-review`、`/ros-check`、`/ros-next` | 分别做学术评审、只读文字检查、只读讨论下一步 |
+| 研究者要求 | `/ros-rule`、`/ros-add-rule`、`/ros-edit-rule`、`/ros-drop-rule` | 查看、新增、修改、撤回。修改与撤回按原文选择 |
+| 阶段 | `/ros-pass`、`/ros-back` | 由本人推进或回退，回退理由只记入阶段事件 |
+| 项目列表与选择 | `/ros-project`、`/ros-use` | 列出项目，按名称和目录选择 |
+| 新建与接管 | `/ros-new`、`/ros-adopt` | 新建空项目或将已有材料接入工作区 |
+| 整理 | `/ros-doctor`、`/ros-rebuild` | 只读体检，或先预览再选择整理范围 |
+| 管理 | `/ros-rename`、`/ros-move`、`/ros-remove` | 修改标题、搬迁目录、永久删除项目。先核对当前目录 |
+| DSH 工作区 | `/ros-disable`、`/ros-enable` | 暂停或恢复 DSH 工作区的拦截与提示 |
 
-Codex 技能的完整名称以 `research-os:` 开头，例如 `$research-os:ros-next`。也可以直接说“用 Research OS 比较接下来的方法”。两端独立工作，写入同一套文件。在 DSH 中，阶段命令 `/ros-pass`、`/ros-back` 和裁决命令 `/ros-rule` 由人输入。
+**旧命令迁移。** `/ros-session 记录` 和 `/ros-rule 一句话` 现在只读。请分别改用 `/ros-save` 和 `/ros-add-rule`。查看历史可输入 `/ros-rule 历史`。DSH 旧版 `/ros-project` 带参数写法仍可执行，旧删除命令会直接删除指定目录。日常使用推荐上表的独立入口。
 
 ## 文件在哪里
 

@@ -53,6 +53,7 @@ import { VOICE_RECEIPT, isProsePath } from './kernel/style.js'
 import { readPlanState } from './kernel/records.js'
 import { RetireError, retireRoute } from './kernel/retire.js'
 import type { CommandTarget, CommandHost } from './commands/index.js'
+import type { CommandInvocation } from './commands/index.js'
 import { COMMAND_NAMES, registerCommands } from './commands/index.js'
 import type { GateScope } from './policy/gate.js'
 import { inspect } from './policy/gate.js'
@@ -354,7 +355,7 @@ export async function projectRootsOf(workspacePath: string): Promise<ProjectRoot
 const NOT_JOINED_TOOL_TEXT = [
   '这个工作区不是 Research OS 项目（没有 .research-os/registry.yaml），框架在这里不生效，什么也没改。',
   '请按这个项目自己的文档继续；不要调用 /ros-* 或 research_* 工具。',
-  '要把它变成科研项目，需要人类在会话里输入：/ros-project new <id> <目录> [标题]',
+  '要把它变成科研项目，请本人在会话里用 /ros-new 或 /ros-adopt',
 ].join('\n')
 
 /**
@@ -437,9 +438,9 @@ export const RESEARCH_OS_HINT = [
   '- Inside a project, the write channel opens only when the human types a `/ros-*` command. Without one, contract files are read-only: a direct write/edit/shell there is refused, so read and report instead of retrying.',
   '- Inside an armed turn, call `research_context` for stage/gate/plan/rulings, and write contract files with `research_write_artifact` passing `skill` = the armed skill.',
   '- `other/` and paths outside project roots are unrestricted: put scripts and data there freely.',
-  '- Stage and the ledgers are human authority. Never edit project.yaml stage: the human passes with `/ros-pass`, rolls back with `/ros-back <理由>`. Never decide for the human: their words are transcribed verbatim into `rulings/rulings.yaml` (they type `/ros-rule <一句话>`, or `/ros-rule drop <id> <理由>` to retire a rule whose accident can no longer happen); every ruling should then carry an `accident` line, and `quote`/`rule` stay untouchable. There is no approval card and no open decision.',
+  '- 人类本人用 /ros-pass 推进、/ros-back 回退。/ros-rule 只读。只有人能用 /ros-add-rule、/ros-edit-rule、/ros-drop-rule 变更要求。禁止从闲聊、建议、临时选择和旧回退理由推断新要求。',
   '- `plan.md` is the only plan and describes only the current one: no history, no alternatives, no archive section. It can be revised in any stage: the channel bumps `version`, claims re-declare, evidence keeps its version. A dead route leaves one lesson in `lessons/lessons.yaml` (route / why / cite / revive_if / salvaged) and its files are deleted by `research_retire`, after the useful fragments have been written into an ordinary note. Numbers the route produced stay in `evidence/frozen.yaml` tagged `retired_by`: quotable in prose, never support. Never keep debris with an `archived` label: a project that keeps every route it tried stops having a plan.',
-  '- Creating a project is human-only too: point the human at `/ros-project new <id> <dir> [title]`. When they ask "what next", the answer is `/ros-next`.',
+  '- Creating a project is human-only too: point the human at `/ros-new`. When they ask "what next", the answer is `/ros-next`.',
   '- `research_pass` and `research_back` always refuse; they exist only to return that pointer.',
   // Delivered as files too, but a rule the model never reads is not a rule. Four
   // lines, because every line here is paid for on every turn.
@@ -458,7 +459,7 @@ export const RESEARCH_OS_HINT = [
   '- Scheduling is the human\'s: never plan by stage duration or by "N days left, so skip X". A duration is admissible only when extrapolated from a recorded run (run.yaml `cost.wall_seconds`, or a measured number the human gave you) and you cite it; otherwise state resources (calls, data, compute, approvals) and let the human plan.',
   // Session memory is the one seam a new conversation cannot reconstruct from
   // the prompt: it is in the project, and the first skill start brings it.
-  '- 会话记忆：`handoff.md` 是每个阶段的必需交付，记着上一轮做到哪、卡在哪、下一步做什么；开工简报会带它。新会话开始先读 `handoff.md`（或让人敲 `/ros-session` 接手），收工前让人敲 `/ros-session` 记录一份。',
+  '- 会话记忆：`handoff.md` 是每个阶段的必需交付，记着上一轮做到哪、卡在哪、下一步做什么；开工简报会带它。新会话开始先读 `handoff.md`（或让人敲 `/ros-session` 接手），收工前让人敲 `/ros-save` 记录一份。',
   `- Commands: ${COMMAND_NAMES.map((name) => `/${name}`).join(' ')}.`,
 ].join('\n')
 
@@ -538,26 +539,51 @@ export function apply(rootCtx: Context, config?: unknown): void {
   const commandsHost = ctx as unknown as {
     inject(names: string[], callback: (scoped: CommandsContext) => void): void
   }
+  // DSH owns the answer channel. Never turn a model followup into an answer.
+  interface QuestionService {
+    ask(request: {agent:CommandInvocation['agent']; signal?:AbortSignal; questions:{
+      id:string; question:string; options?:{label:string}[]
+    }[]}): Promise<{answers:{id:string; selected:string[]; custom?:string}[]}>
+  }
+  let questions: QuestionService | undefined
+  commandsHost.inject(['userQuestions'], scoped => {
+    const service = (scoped as unknown as {userQuestions?:QuestionService}).userQuestions
+    if (!service) return
+    questions = service
+    const lifecycle = scoped as unknown as Context
+    lifecycle.effect(() => () => { if (questions === service) questions = undefined }, 'research-os: questions')
+  })
   commandsHost.inject(['commands'], (scoped) => {
     // Announce after the handler settles, success or failure: `/ros-disable`
     // returning an error still means "look again".
-    interface WrappedCommands { register(definition: { handler: (...args: never[]) => unknown } & Record<string, unknown>): () => void }
+    interface WrappedCommands { register(definition: { handler: (invocation: CommandInvocation) => unknown } & Record<string, unknown>): () => void }
     const raw = scoped.commands as unknown as WrappedCommands
     const announcing: WrappedCommands = {
       register(definition) {
         const handler = definition.handler
         return raw.register({
           ...definition,
-          handler: (async (...args: never[]) => {
+          handler: async (invocation: CommandInvocation) => {
             try {
-              return await handler(...args)
+              const service = questions
+              if (!service) return await handler(invocation)
+              return await handler({...invocation, ask:async (question, choices) => {
+                const id = 'research-decision'
+                const result = await service.ask({
+                  agent:invocation.agent, signal:invocation.signal,
+                  questions:[{id, question, options:choices?.map(label=>({label}))}],
+                })
+                const answer = result.answers.find(item=>item.id===id)
+                if (!answer) return ''
+                return choices ? (answer.selected.length===1 ? answer.selected[0] : '') : answer.custom ?? ''
+              }})
             } finally {
               notifyChange()
               // A command may have turned this workspace into a research one (or
               // paused it): the skill catalogue is cached per cwd.
               skillInvalidate?.()
             }
-          }) as typeof definition.handler,
+          },
         })
       },
     }
@@ -1235,7 +1261,8 @@ export function registerResearchTools(host: {
       if (skillStage !== 'any' && skillStage !== kernel.project.stage) {
         stageWarnings.push(`该 skill 面向 ${skillStage} 阶段，当前是 ${kernel.project.stage}；除非用户明确要求，请回到 ros 路由。`)
       }
-      await appendEvent(root, {
+      const invoking = currentSkill(host.sessionId())
+      if (!isReadOnlySkill(start.skill.name) && !(invoking && isReadOnlySkill(invoking))) await appendEvent(root, {
         type: 'skill.start',
         actor: 'ai',
         project: context.entry.id,
@@ -1247,7 +1274,7 @@ export function registerResearchTools(host: {
       // long it may be, which terms it may use, and one bad/good pair. Fed
       // here rather than checked later, because a rule read at the top of a
       // forty-kilobyte draft does not survive to the middle of it.
-      const cardStage = skillStage === 'any' ? start.skill.name.replace(/^ros-/, '') : skillStage
+      const cardStage = start.skill.name === 'ros-save' ? 'session' : skillStage === 'any' ? start.skill.name.replace(/^ros-/, '') : skillStage
       const cardLoad = loadCards()
       const cards = cardsForStage(cardStage, cardLoad)
       const header = [
@@ -1271,7 +1298,7 @@ export function registerResearchTools(host: {
 
   host.register(defineTool({
     name: 'research_write_artifact',
-    description: 'Write one Research OS contract file (plan, comparisons, rulings, lessons, frozen, claims, survey, novelty, prereg, results, verdict, paper, review, other manifest). Requires a skill armed by a /ros-* command in this turn; validates the schema and appends to the ledger. Writing plan.md works in any stage: the channel bumps its version by one when the content changes, ignores a submitted version, and records the amendment; the stage does not move. Refuses paths outside the contract, project.yaml and ledger/. Give content, or give source to copy an existing text file (a shared full-text library outside the project roots, another project\'s literature/text/) without carrying its bytes through the model.',
+    description: 'Write one Research OS contract file (plan, comparisons, lessons, frozen, claims, survey, novelty, prereg, results, verdict, paper, review, other manifest). Requires a skill armed by a /ros-* command in this turn; validates the schema and appends to the ledger. Writing plan.md works in any stage: the channel bumps its version by one when the content changes, ignores a submitted version, and records the amendment; the stage does not move. Refuses paths outside the contract, project.yaml and ledger/. Give content, or give source to copy an existing text file (a shared full-text library outside the project roots, another project\'s literature/text/) without carrying its bytes through the model.',
     parameters: {
       path: { type: 'string', description: 'Project-relative contract path, e.g. claims/claims.yaml. For a batch copy, write literature/text (each file keeps its source name).', required: true },
       content: { type: 'string', description: 'Complete file content. Give exactly one of content / source.' },
@@ -1320,6 +1347,7 @@ export function registerResearchTools(host: {
         return textResult('Error: content 与 source 必须且只能给一个：content 直接写正文，source 复制已有的全文（编号、路径、目录或一列）。')
       }
       const declared = typeof args.path === 'string' ? args.path.trim() : ''
+      if (armed === 'ros-save' && (declared !== 'handoff.md' || args.source !== undefined || args.use_draft)) return textResult('Error: /ros-save 只能写本次交接 handoff.md。')
       if (currentPermit(host.sessionId())?.rewriteOnly) {
         if (args.source !== undefined || args.schema !== undefined ||
             !/^(?:plan\.md|handoff\.md|claims\/claims\.yaml|literature\/(?:survey|novelty)\.md|paper\/main\.tex)$/.test(declared))
@@ -1415,6 +1443,8 @@ export function registerResearchTools(host: {
       }
       // Path normalization: it owns the messages for kernel-owned files.
       const path = normalizeArtifactPath(declared)
+      if (path === 'handoff.md' && armed !== 'ros-save' && authority !== 'maintain') return textResult('Error: 请用 /ros-save 保存交接。')
+      if (path === 'rulings/rulings.yaml') return textResult('Error: 研究者要求只能由本人通过专门的会话命令变更。')
       // Authority capability: a stage turn writes from its own stage on; a
       // maintenance turn may write any artifact, but only by carrying an
       // existing file forward (docs/permission-model.md, I3).
@@ -1549,6 +1579,7 @@ export function registerResearchTools(host: {
       if (claimed !== armed) {
         return textResult(`Error: skill 参数必须是本回合由命令启动的 "${armed}"，收到 "${claimed}"。`)
       }
+      if (armed === 'ros-save') return textResult('Error: /ros-save 只能保存交接。')
       if (isReadOnlySkill(armed)) {
         return textResult(`Error: ${armed} 是只读技能：这一回合只给建议，不写文件、不清退、不跑实验。要动手请另敲对应的 /ros-frame、/ros-prove 或 /ros-present。`)
       }
@@ -1718,6 +1749,7 @@ export function registerResearchTools(host: {
       }
       const claimed = typeof args.skill === 'string' ? args.skill.trim() : ''
       if (claimed !== armed) return textResult(`Error: skill 参数必须是本回合由命令启动的 "${armed}"，收到 "${claimed}"。`)
+      if (armed === 'ros-save') return textResult('Error: /ros-save 只能保存交接。')
       if (isReadOnlySkill(armed)) {
         return textResult(`Error: ${armed} 是只读技能：这一回合只给建议，不写文件、不清退、不跑实验。要动手请另敲对应的 /ros-frame、/ros-prove 或 /ros-present。`)
       }
@@ -1801,6 +1833,7 @@ export function registerResearchTools(host: {
       if (claimed !== armed) {
         return textResult(`Error: skill 参数必须是本回合由命令启动的 "${armed}"，收到 "${claimed}"。`)
       }
+      if (armed === 'ros-save') return textResult('Error: /ros-save 只能保存交接。')
       if (isReadOnlySkill(armed)) {
         return textResult(`Error: ${armed} 是只读技能：这一回合只给建议，不写文件、不清退、不跑实验。要动手请另敲对应的 /ros-frame、/ros-prove 或 /ros-present。`)
       }
@@ -1878,6 +1911,7 @@ export function registerResearchTools(host: {
       if (armed === undefined) {
         return textResult('Error: 编译要在 /ros-present <要求> 里做：先敲命令开出写许可，再让 AI 编译。')
       }
+      if (armed === 'ros-save') return textResult('Error: /ros-save 只能保存交接。')
       if (isReadOnlySkill(armed)) {
         return textResult(`Error: ${armed} 是只读技能：这一回合只给建议，不写文件、不清退、不跑实验。要动手请另敲对应的 /ros-frame、/ros-prove 或 /ros-present。`)
       }

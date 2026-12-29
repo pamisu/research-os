@@ -314,13 +314,13 @@ function mockHost(workspacePath, workspaceVia = 'property', extraWorkspaces = []
 }
 
 /** One command invocation as the host would deliver it. */
-function invoke(host, name, rawInput = '') {
+function invoke(host, name, rawInput = '', ask) {
   const definition = host.commands.get(name)
   assert.ok(definition !== undefined, `command ${name} is registered`)
   const delivered = []
   const result = definition.handler({
     agent: { id: 'sess-1', followup: (message) => delivered.push(message) },
-    rawInput,
+    rawInput, ask,
     attachments: [],
     signal: AbortSignal.timeout(5000),
   })
@@ -355,7 +355,7 @@ async function preExecute(host, name, args) {
   return { decision, nextCalled }
 }
 
-test('apply() registers 12 tools, 16 commands, 7 skills, the read routes and the prompt hint', async () => {
+test('apply() registers 12 tools, the session commands and skills, the read routes and the prompt hint', async () => {
   const { ws } = await workspace()
   try {
     const host = mockHost(ws)
@@ -386,14 +386,14 @@ test('apply() registers 12 tools, 16 commands, 7 skills, the read routes and the
       assert.equal(host.routes.has(path), false, path)
     }
     assert.deepEqual([...host.commands.keys()].sort(), [...COMMAND_NAMES].sort())
-    assert.equal(host.commands.size, 16)
+    assert.equal(host.commands.size, COMMAND_NAMES.length)
     // Skills are a provider, not five global entries: the same workspace answers
     // with five, a folder that never joined answers with none.
     assert.equal(host.providers.length, 1)
     const listed = await host.providers[0].list({ cwd: ws })
-    assert.equal(listed.length, 8)
+    assert.equal(listed.length, 9)
     // ros-rebuild is opened by /ros-project, not by a human typing its name.
-    assert.equal(listed.filter((skill) => skill.invocation.userInvocable).length, 7)
+    assert.equal(listed.filter((skill) => skill.invocation.userInvocable).length, 8)
     assert.equal((await host.providers[0].list({ cwd: '/tmp' })).length, 0)
     assert.equal(host.sections[0]?.name, 'research-os')
     // The section is a provider: it is asked at assembly time, so the test asks
@@ -651,13 +651,19 @@ test('a session command writes handoff.md, and the next skill start carries it',
     apply(host.ctx, {})
     const call = async (name, args) => host.tools.get(name).execute(args, {})
 
-    const { result } = invoke(host, 'ros-session', '记一下交接')
+    const resumed = await invoke(host, 'ros-session', '记一下交接').result
+    assert.match(resumed.text,/只读/)
+    const denied = await call('research_write_artifact', {path:'handoff.md',content:HANDOFF_DOC,skill:'ros-session'})
+    assert.match(denied.text,/只读/)
+    const { result } = invoke(host, 'ros-save', '记一下交接')
     const outcome = await result
     assert.equal(outcome.kind, 'success')
-    assert.match(outcome.text, /ros-session 已启动/)
+    assert.match(outcome.text, /ros-save 已启动/)
 
     claim('sess-1', 11)
-    const write = await call('research_write_artifact', { path: 'handoff.md', content: HANDOFF_DOC, skill: 'ros-session' })
+    const other = await call('research_write_artifact',{path:'plan.md',content:'x',skill:'ros-save'})
+    assert.match(other.text,/只能写本次交接/)
+    const write = await call('research_write_artifact', { path: 'handoff.md', content: HANDOFF_DOC, skill: 'ros-save' })
     assert.match(write.text, /wrote handoff\.md/)
     // The handoff card is what judged the write, so the receipt is a shape table.
     assert.match(write.text, /节检查：/)
@@ -855,7 +861,7 @@ test('the skill catalogue follows the working directory, subdirectories included
     // A session opened deep inside a project still sees every skill, the
     // maintenance one included.
     const nested = join(ws, 'projects', 'p', 'experiments', 'e1')
-    assert.equal((await provider.list({ cwd: nested })).length, 8)
+    assert.equal((await provider.list({ cwd: nested })).length, 9)
     // Anywhere else: none at all, so the names never reach that session's prompt.
     assert.equal((await provider.list({ cwd: await mkdtemp(join(tmpdir(), 'ros-outside-')) })).length, 0)
     // And the body is loaded from the catalogue on demand, not up front.
@@ -879,13 +885,13 @@ test('tools and skill commands say how to start, instead of failing to find a pr
     for (const name of ['research_context', 'research_state', 'research_gate']) {
       const result = await host.tools.get(name).execute({}, {})
       assert.match(result.text, /不是 Research OS 项目/, name)
-      assert.match(result.text, /\/ros-project new/, name)
+      assert.match(result.text, /\/ros-(?:project new|new)/, name)
     }
     // A human typing a skill command gets the next step, not a bare 404.
     const command = await invoke(host, 'ros-frame', '调研一下')
     const text = (await command.result).text
     assert.match(text, /还没有科研项目/)
-    assert.match(text, /\/ros-project new/)
+    assert.match(text, /\/ros-(?:project new|new)/)
   } finally {
     await rm(ws, { recursive: true, force: true })
   }
@@ -1086,17 +1092,16 @@ test('commands alone open the channel, and the instruction names the permit and 
   try {
     const host = mockHost(ws)
     apply(host.ctx, {})
-    // Every stage command arms its own skill.
+    // Every explicit stage command arms its own skill.
     for (const name of ['ros-frame', 'ros-prove', 'ros-present', 'ros-review']) {
       resetPermits()
       await invoke(host, name, '').result
       assert.equal(current('sess-1'), name, name)
     }
-    // `/ros` routes: the permit has to name the skill that will write, which is
-    // the current stage's skill unless the human names one.
+    // Text in navigation is never a writing command.
     resetPermits()
     await invoke(host, 'ros', '帮我调研一下这个方向').result
-    assert.equal(current('sess-1'), 'ros-frame', 'a frame project routes to ros-frame')
+    assert.equal(current('sess-1'), 'ros-next', 'navigation cannot grant a writing permit')
     resetPermits()
     await invoke(host, 'ros', '下一步该做什么').result
     assert.equal(current('sess-1'), 'ros-next', 'a question about the state routes to the read-only skill')
@@ -1108,7 +1113,7 @@ test('commands alone open the channel, and the instruction names the permit and 
     assert.equal(current('sess-1'), 'ros-check', 'a terminology question routes to the check too')
     resetPermits()
     await invoke(host, 'ros', '用 ros-review 审一下').result
-    assert.equal(current('sess-1'), 'ros-review', 'an explicitly named skill wins')
+    assert.equal(current('sess-1'), 'ros-next', 'mentioning a command in navigation does not run it')
     // The human commands never arm: pass, back, rule, next.
     for (const name of ['ros-pass', 'ros-back', 'ros-rule']) {
       resetPermits()
@@ -1139,14 +1144,14 @@ test('commands alone open the channel, and the instruction names the permit and 
     assert.match(instruction, /project=p stage=frame/)
     assert.match(instruction, /\/ros-pass/)
     assert.match(instruction, /\/ros-back <理由>/)
-    assert.match(instruction, /\/ros-rule <一句话>/)
+    assert.match(instruction, /\/ros-add-rule/)
     assert.doesNotMatch(instruction, /ros-approve|ros-advance/)
     assert.match(instruction, /other\/ 与项目外路径不受限/)
     // 命令可以只点名一步：指示里必须说清“只做被点名的部分”，否则技能正文的
     // 完整流程会把一次“只做调研”拖成整段。
     assert.match(instruction, /这一次做多少/)
     assert.match(instruction, /只做被点名的部分/)
-    assert.match(instruction, /没有点名范围时，按 skill 的完整流程走/)
+    assert.match(instruction, /没有点名范围时，先询问本次目标/)
     assert.match(instruction, /这次写了什么、还缺什么、下一步/)
   } finally {
     resetPermits()
@@ -1325,7 +1330,7 @@ test('/ros-doctor only reports: the skeleton and the legacy plan are fixed by re
     assert.match(text, /补固定目录与清单：.*reviews/)
     assert.match(text, /阶段名写回：survey → frame/)
     assert.match(text, /plan\.md：由重建回合读 route-card\.md/)
-    assert.match(text, /\/ros-project rebuild p/)
+    assert.match(text, /\/ros-rebuild/)
     await assert.rejects(() => stat(join(root, 'reviews')))
     await assert.rejects(() => stat(join(root, 'plan.md')))
     assert.equal(await readFile(join(root, 'project.yaml'), 'utf8'), before)
@@ -1419,7 +1424,7 @@ test('a workspace with several projects says which one is current, and refuses t
     await writeSelection(ws, 'q')
     const selected = await invoke(host, 'ros-use')
     const text = (await selected.result).text
-    assert.match(text, /▶ q/)
+    assert.match(text, /▶ Q/)
   } finally {
     await rm(ws, { recursive: true, force: true })
   }
@@ -1453,20 +1458,20 @@ test('/ros-use switches the project a command acts on, and a permit does not fol
     // No argument: the list marks the current project and shows its stage.
     const listed = await invoke(host, 'ros-use')
     const listText = (await listed.result).text
-    assert.match(listText, /▶ p/)
-    assert.match(listText, /ros-use <项目id>/)
+    assert.match(listText, /▶ P/)
+    assert.match(listText, /切换项目请用 \/ros-use/)
 
     // Switch: the command acts on q from here on.
     const switched = await invoke(host, 'ros-use', 'q')
     const switchedText = (await switched.result).text
-    assert.match(switchedText, /已切换到 q/)
+    assert.match(switchedText, /已切换到 Q/)
     const status = await invoke(host, 'ros-use')
-    assert.match((await status.result).text, /▶ q/)
+    assert.match((await status.result).text, /▶ Q/)
 
     // An unknown id names the candidates instead of doing nothing.
     const unknown = await invoke(host, 'ros-use', 'nope')
     assert.equal((await unknown.result).kind, 'error')
-    assert.match((await unknown.result).text, /可选：p、q/)
+    assert.match((await unknown.result).text, /可选：P、Q/)
 
     // The permit opened for p must not write into q after the switch.
     await writeSelection(ws, 'p')
@@ -1716,28 +1721,25 @@ test('research_retire records the lesson, then deletes: the only sanctioned way 
   }
 })
 
-test('/ros-rule records the human sentence verbatim and increments the id', async () => {
+test('/ros-add-rule records the human sentence verbatim and increments the id', async () => {
   const { ws, root } = await workspace()
   try {
     const host = mockHost(ws)
     apply(host.ctx, {})
     resetPermits()
 
-    // The usage error names the command and gives an example, without writing.
-    const empty = await invoke(host, 'ros-rule', '')
-    const usage = (await empty.result).text
-    assert.equal((await empty.result).kind, 'error')
-    assert.match(usage, /用法：\/ros-rule/)
-
-    const first = await invoke(host, 'ros-rule', '只用公开数据集，不碰需要申请的数据')
+    const empty = await invoke(host,'ros-rule','只用公开数据集').result
+    assert.match(empty.text,/尚未登记/)
+    await assert.rejects(readFile(join(root,'rulings/rulings.yaml')),{code:'ENOENT'})
+    const first = await invoke(host, 'ros-add-rule', '只用公开数据集，不碰需要申请的数据')
     const firstText = (await first.result).text
     assert.equal((await first.result).kind, 'success', firstText)
-    assert.match(firstText, /已记入裁决 R-001/)
-    assert.match(firstText, /rulings\/rulings\.yaml/)
+    assert.match(firstText, /已新增要求/)
+    assert.doesNotMatch(firstText, /R-001/)
 
     // A second sentence appends: the ledger only grows, and ids increment.
-    const second = await invoke(host, 'ros-rule', '论文里不写「首先、其次、最后」')
-    assert.match((await second.result).text, /已记入裁决 R-002/)
+    const second = await invoke(host, 'ros-add-rule', '论文里不写「首先、其次、最后」')
+    assert.match((await second.result).text, /已新增要求/)
 
     const raw = await readFile(join(root, 'rulings/rulings.yaml'), 'utf8')
     const ledger = load(raw)
@@ -1815,28 +1817,23 @@ test('a write records what it wrote and which card judged it', async () => {
   }
 })
 
-test('/ros-rule drop retires a rule the human says can no longer fire', async () => {
+test('/ros-drop-rule retires a rule the human says can no longer fire', async () => {
   const { ws, root } = await workspace()
   try {
     const host = mockHost(ws)
     apply(host.ctx, {})
     resetPermits()
-    const added = await invoke(host, 'ros-rule', '只用公开数据集，不碰需要申请的数据')
-    assert.equal((await added.result).kind, 'success')
-
-    // The id and the reason are both required: "no longer needed" is a claim.
-    const unknown = await invoke(host, 'ros-rule', 'drop R-009 这条规则已经不需要了')
-    assert.equal((await unknown.result).kind, 'error')
-    assert.match((await unknown.result).text, /没有 R-009/)
-    const short = await invoke(host, 'ros-rule', 'drop R-001 没了')
-    assert.equal((await short.result).kind, 'error')
-
-    const dropped = await invoke(host, 'ros-rule', 'drop R-001 需要申请的那个数据源已经不用了')
-    const droppedText = (await dropped.result).text
-    assert.equal((await dropped.result).kind, 'success', droppedText)
-    assert.match(droppedText, /已撤回裁决 R-001/)
-    const again = await invoke(host, 'ros-rule', 'drop r-001 新理由不能覆盖旧理由')
-    assert.equal((await again.result).kind, 'error')
+    const quote='只用公开数据集，不碰需要申请的数据'
+    const added = await invoke(host,'ros-add-rule',quote).result
+    assert.equal(added.kind,'success')
+    const select = '【全项目】'+quote
+    const drop = (...values)=>invoke(host,'ros-drop-rule','', async()=>values.shift()).result
+    assert.equal((await drop('没有对应要求')).kind,'error')
+    assert.equal((await drop(select,'撤回理由','取消')).kind,'error')
+    const dropped = await drop(select,'需要申请的那个数据源已经不用了','确认撤回')
+    assert.equal(dropped.kind,'success',dropped.text)
+    assert.ok(dropped.text.includes(quote))
+    assert.equal((await drop(select)).kind,'error')
     const ledger = load(await readFile(join(root, 'rulings/rulings.yaml'), 'utf8'))
     assert.equal(ledger.rulings.length, 1, 'the line stays')
     assert.equal(ledger.rulings[0].dropped.reason, '需要申请的那个数据源已经不用了')
@@ -2293,8 +2290,8 @@ test('the briefing carries the rulings that apply to this stage, not all of them
       { id: 'ws', path: ws, title: 'WS' },
       { id: 'p', root: 'projects/p', title: 'P', lifecycle: 'active' },
     )
-    assert.match(context.text, /R-001/)
-    assert.doesNotMatch(context.text, /R-002/)
+    assert.match(context.text, /只用公开数据集/)
+    assert.doesNotMatch(context.text, /成稿里不写没有分母的数字/)
     assert.doesNotMatch(context.text, /旧约束|R-003|R-004/)
     assert.match(context.text, /本段适用 1 条/)
   } finally {
@@ -2436,4 +2433,98 @@ test('a maintenance turn writes a later-stage artifact only with a real rebuilt_
     resetPermits()
     await rm(ws, { recursive: true, force: true })
   }
+})
+
+test('flat DSH commands ask in the current session, preserve a quoted title and preview before project changes', async () => {
+  const {ws,root} = await workspace()
+  const host=mockHost(ws)
+  const original=host.ctx.inject
+  const replies=[]
+  host.ctx.inject=(names,callback)=>names.includes('userQuestions') ? callback({
+    effect:host.ctx.effect,
+    userQuestions:{async ask({agent,questions:[item],signal}) {
+      assert.equal(agent.id,'sess-1')
+      assert.ok(!signal.aborted)
+      const answer=replies.shift()
+      if (item.options) assert.ok(item.options.some(o=>o.label===answer),item.question+' '+answer)
+      return {answers:[item.options ? {id:item.id,selected:[answer]} : {id:item.id,selected:[],custom:answer}]}
+    }},
+  }) : original(names,callback)
+  apply(host.ctx,{})
+  const run=async (name,...answers)=>{
+    replies.push(...answers)
+    const result=await invoke(host,name).result
+    assert.equal(result.kind,'success',result.text)
+    assert.equal(replies.length,0)
+    return result.text
+  }
+  try {
+    resetPermits()
+    assert.match(await run('ros'),/ros-save/)
+    assert.match(await run('ros-project'),/ros-new/)
+    assert.equal(current('sess-1'),undefined)
+    assert.match(await run('ros-rebuild','仅预览'),/只读预览/)
+    assert.equal(current('sess-1'),undefined)
+    await run('ros-rebuild','只修复结构')
+    assert.equal(current('sess-1'),undefined)
+    await run('ros-rename','新标题','确认修改当前项目的标题')
+    assert.equal(load(await readFile(join(root,'project.yaml'),'utf8')).title,'新标题')
+    assert.equal((await readRegistry(ws)).entries[0].id,'p')
+    await run('ros-move','projects/目录 含空格','确认搬迁当前项目')
+    assert.equal((await readRegistry(ws)).entries[0].root,'projects/目录 含空格')
+    replies.push('取消')
+    assert.equal((await invoke(host,'ros-remove').result).kind,'error')
+    await stat(join(ws,'projects/目录 含空格/project.yaml'))
+    await run('ros-new','Dataset Study','research/dataset-study','确认新建项目')
+    await stat(join(ws,'research/dataset-study/project.yaml'))
+    await run('ros-use','新标题 · projects/目录 含空格')
+    await run('ros-remove','确认删除当前项目及目录')
+    await assert.rejects(stat(join(ws,'projects/目录 含空格')),{code:'ENOENT'})
+    await mkdir(join(ws,'旧 目录'))
+    await writeFile(join(ws,'旧 目录','notes.md'),'保留')
+    await run('ros-adopt','旧项目','旧 目录','确认接管已有目录')
+    assert.equal(await readFile(join(ws,'旧 目录','notes.md'),'utf8'),'保留')
+  } finally {resetPermits();await rm(ws,{recursive:true,force:true})}
+})
+
+test('requirements keep the original words, refuse stale edits and distinguish old rollback records', async () => {
+  const {ws,root}=await workspace()
+  const host=mockHost(ws)
+  apply(host.ctx,{})
+  const path=join(root,'rulings/rulings.yaml')
+  const read=()=>readFile(path,'utf8')
+  try {
+    await mkdir(join(root,'rulings'),{recursive:true})
+    await writeFile(path,'project: p\nrulings:\n  - {id: r-001, source: back, quote: 调整分工, rule: 放弃路线}\n')
+    const original=await read()
+    const view=await invoke(host,'ros-rule','以后只用甲方法').result
+    assert.match(view.text,/调整分工/)
+    assert.doesNotMatch(view.text,/放弃路线|r-001/)
+    assert.equal(await read(),original)
+    const run=(name,...values)=>invoke(host,name,'',async()=>values.shift()).result
+    assert.equal((await run('ros-add-rule','保留原件','确认新增')).kind,'success')
+    const label='【全项目】保留原件'
+    const raw=await read()
+    const stale=await invoke(host,'ros-edit-rule','',async (question,options)=>{
+      if (!options) return '保留原件与来源'
+      if(options.includes(label)) return label
+      await writeFile(path,raw+'# concurrent change\n')
+      return '确认修改'
+    }).result
+    assert.match(stale.text,/已变化/)
+    assert.equal(await read(),raw+'# concurrent change\n')
+    assert.equal((await run('ros-edit-rule',label,'保留原件与来源','确认修改')).kind,'success')
+    const data=load(await read()).rulings
+    assert.equal(data[1].quote,'保留原件')
+    assert.equal(data[1].superseded_by,data[2].id)
+    assert.equal(data[2].rule,'保留原件与来源')
+    assert.match((await invoke(host,'ros-rule','历史').result).text,/保留原件 → 保留原件与来源/)
+    const context=await host.tools.get('research_context').execute({}, {})
+    assert.match(context.text,/保留原件与来源/)
+    assert.doesNotMatch(context.text,/放弃路线|调整分工/)
+    await invoke(host,'ros-frame','立题').result
+    const blocked=await host.tools.get('research_write_artifact').execute({skill:'ros-frame',path:'rulings/rulings.yaml',content:original},{})
+    assert.match(blocked.text,/只能由本人/)
+    assert.equal(load(await read()).rulings.length,3)
+  } finally {resetPermits();await rm(ws,{recursive:true,force:true})}
 })

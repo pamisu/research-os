@@ -1,7 +1,7 @@
 # ros-rebuild — 重建回合
 
 ## When
-由人输入 `/ros-project rebuild` 或 `/ros-project adopt` 启动。只整理已经存在的研究材料。
+由人输入 `/ros-rebuild` 或 `/ros-adopt` 启动。只整理已经存在的研究材料。
 
 ## 范围
 收到“本次是全文整理”时，只走下面的改写流程。普通接管和修复仍按原流程。预览由宿主直接返回，不打开写入权限。
@@ -34,7 +34,7 @@
 6. 写完跑一次 `research_gate`，把还缺什么写进回复，别替人敲 `/ros-pass`。
 
 ## 收工
-回复末尾三行：这次写了什么、还缺什么、下一步。改了合同文件就提醒人敲 `/ros-session` 记一份交接。
+回复末尾三行：这次写了什么、还缺什么、下一步。改了合同文件就提醒人敲 `/ros-save` 记一份交接。
 
 ## 参考
 流程细节见 `../references/ros-rebuild.md`。权限的来由见 `docs/permission-model.md`。

@@ -42,7 +42,7 @@ test('I7 权限表是命令的全函数：每个命令恰有一行', () => {
   assert.equal(Object.keys(COMMAND_AUTHORITY).length, COMMAND_NAMES.length)
   // 维护权限只给项目身份命令，阶段技能不许自己升权。
   const maintain = Object.entries(COMMAND_AUTHORITY).filter(([, authority]) => authority === 'maintain')
-  assert.deepEqual(maintain.map(([name]) => name), ['ros-project'])
+  assert.deepEqual(maintain.map(([name]) => name), ['ros-adopt','ros-rebuild','ros-project'])
 })
 
 test('I1 归属完备：每条合同路径都能判出归属', () => {

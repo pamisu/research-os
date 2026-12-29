@@ -22,6 +22,7 @@ export const COMMAND_CARDS: readonly string[] = [
   'ros-pass',
   'ros-back',
   'ros-rule',
+  'ros','ros-add-rule','ros-edit-rule','ros-drop-rule','ros-new','ros-adopt','ros-rebuild','ros-rename','ros-move','ros-remove',
   'ros-enable',
   'ros-disable',
 ]

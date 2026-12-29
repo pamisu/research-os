@@ -3,7 +3,7 @@
  *
  * A read-only command answers in the session log, and DSH paints that log as a
  * row under `conversation.chat.commandview`, keyed by command name. This card
- * occupies that key for the eight commands in `COMMAND_CARDS`: the generic card
+ * occupies that key for the commands in `COMMAND_CARDS`: the generic card
  * would print the whole report as its collapsed summary, which in a doctor or
  * use report is eight to twelve lines.
  *

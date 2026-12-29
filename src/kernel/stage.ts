@@ -512,7 +512,7 @@ export async function checkStage(root: string, stage: Stage, options?: GateOptio
   // project has not been told anything yet, which the human can see immediately.
   if (rulings.parseErrors > 0) warnings.push(`裁决账有 ${String(rulings.parseErrors)} 条读不出来`)
   if (lessons.parseErrors > 0) warnings.push(`教训账有 ${String(lessons.parseErrors)} 条读不出来`)
-  if (lessons.legacy) warnings.push('教训账还是旧否决账格式；跑 /ros-project rebuild 迁移成教训')
+  if (lessons.legacy) warnings.push('教训账还是旧否决账格式；跑 /ros-rebuild 迁移成教训')
   for (const back of []) void back
   if (plan.version === null) warnings.push('plan.md 还没有 version；单方案与失效传播靠它，先补上')
 

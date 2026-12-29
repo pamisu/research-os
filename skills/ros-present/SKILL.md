@@ -47,4 +47,4 @@
 
 ## 参考
 按需读，不要一次全读：`../references/ros-outline.md`、`ros-section-write.md`、`ros-figure.md`、`ros-citation.md`、`ros-deai.md`、`ros-voice.md`。
-`/ros-project rebuild` 起的那一回合读 `ros-rebuild.md`。
+`/ros-rebuild` 起的那一回合读 `ros-rebuild.md`。

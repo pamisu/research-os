@@ -41,12 +41,12 @@ async function locate(root:string) {
     }
     if (dirname(path)===path) break
   }
-  throw Error('请指定登记表中项目的确切根目录。未登记的目录请从工作区用 /ros-project adopt 接管。')
+  throw Error('请指定登记表中项目的确切根目录。未登记的目录请从工作区用 ros-adopt 接管。')
 }
 
 async function revision(root:string, registry:string) {
   const hash = createHash('sha256')
-  for (const name of [registry,join(root,'project.yaml'),join(root,'ledger/events.jsonl')]) {
+  for (const name of [registry,join(root,'project.yaml'),join(root,'ledger/events.jsonl'),join(root,'rulings/rulings.yaml')]) {
     try { hash.update(await readFile(name)) }
     catch (e) { if ((e as NodeJS.ErrnoException).code!=='ENOENT') throw e }
   }
@@ -98,9 +98,13 @@ export async function runHost(directory:string, action:string, input:string, ask
   }
   if (readers.has(action)) return execute(action, action==='research_arxiv'?{query:input}:{})
   const batch = action==='submit' ? parseBatch(input) : undefined
-  const setup = batch && /^\/ros-project (?:new|adopt) [a-z0-9-]+ (\S+)(?: [^\r\n]+)?$/.exec(batch.command)
-  if (setup) assertResearchTarget(canonicalTarget((await normalizeProjectRoot(root,setup[1])).absolute))
-  const t = setup ? undefined : await target()
+  if (batch) {
+    if (/[\r\n]/.test(batch.command)) throw Error('每次只提交一条命令。')
+    batch.command=batch.command.replace(/^\/ros-(new|adopt) /,'/ros-project $1 ')
+  }
+  const setup = batch && /^\/ros-project (?:new|adopt) [a-z0-9-]+ ("(?:[^"\\]|\\.)*"|[^"\s]+)(?: [^\r\n]+)?$/.exec(batch.command)
+  if (setup) assertResearchTarget(canonicalTarget((await normalizeProjectRoot(root,setup[1].startsWith('"')?JSON.parse(setup[1]):setup[1])).absolute))
+  const t = setup || (action==='projects' && (await readRegistry(root)).source!=='none') ? undefined : await target()
   const workspace = t?.workspace ?? {path:root,id:root,title:basename(root)}
   registerCommands({register(cmd){ commands.set(cmd.name,cmd); return ()=>{} }},{
     resolveTarget:target, resolveWorkspace:async()=>workspace,
@@ -112,12 +116,26 @@ export async function runHost(directory:string, action:string, input:string, ask
     let brief = ''
     const result = await cmd.handler({
       agent:{id,followup(message) {brief = (message as {content:{text:string}[]}).content[0].text}},
-      rawInput:rest.join(' '),
+      rawInput:rest.join(' '),signal,
+      ...(action==='human' ? {ask:async (message:string,choices?:string[])=>{
+        await check()
+        const answer=await ask(message,{choices})
+        await check()
+        if (!answer) throw Error('未收到答复，未修改项目。')
+        if (name==='ros-move' && !choices) {
+          const path=(await normalizeProjectRoot(workspace.path,answer.trim())).absolute
+          assertResearchTarget(canonicalTarget(path))
+        }
+        return answer
+      }} : {}),
     })
     if (result.kind==='error') throw Error(result.text ?? '命令未成功')
     emit(result.text || brief || '命令完成')
   }
   const rebuild = '/ros-project rebuild '+t?.entry.id
+  if (action==='rules') return command('/ros-rule')
+  if (action==='rule-history') return command('/ros-rule 历史')
+  if (action==='projects') return command('/ros-project')
   if (action==='doctor') return command('/ros-doctor')
   if (action==='preview') return command(rebuild+' --preview')
   const registry = t?.read.path ?? (await readRegistry(root)).path
@@ -130,22 +148,32 @@ export async function runHost(directory:string, action:string, input:string, ask
     if (input) throw Error('阶段与裁决只能由本人在会话里输入。')
     checkPath('project.yaml')
     checkPath('rulings/rulings.yaml')
-    const title = '项目 '+t.entry.id+' · '+({frame:'立题',prove:'实证',present:'成稿'})[await readStage(root)]+'\n'+root
+    const title = '项目 '+(t.entry.title || t.entry.id)+' · '+({frame:'立题',prove:'实证',present:'成稿'})[await readStage(root)]+'\n'+root
     const answer = await ask(title)
     if (answer === null) {
       emit('会话表单已送达并收到本人回复。未提交决定，未修改项目。')
       return
     }
     const line = answer.trim()
-    if (!/^\/ros-(?:pass|(?:back|rule) [^\r\n]+)$/.test(line)) throw Error('未收到有效决定。未修改项目。')
+    if (!/^\/ros-(?:pass|back [^\r\n]+|add-rule(?: [^\r\n]+)?|edit-rule|drop-rule|rename|move|remove)$/.test(line)) throw Error('未收到有效决定。未修改项目。')
     await check()
     return command(line)
   }
   if (!batch) throw Error('用法：tools、doctor、preview、research_gate、submit 或 human')
-  const {calls,command:line} = batch
+  const {calls} = batch
+  const line = batch.command==='/ros-rebuild 改写' ? rebuild+' --rewrite'
+    : batch.command==='/ros-rebuild 整理' ? rebuild : batch.command
+  if (line==='/ros-rebuild 修复' && !calls.length) {
+    await check()
+    return command(rebuild+' --repair')
+  }
+  if (line==='/ros-save' && (calls.length!==1 || calls[0].tool!=='research_write_artifact' ||
+      calls[0].args.path!=='handoff.md' || typeof calls[0].args.content!=='string')) {
+    throw Error('保存交接只能提交一份 handoff.md。')
+  }
   const rewrite = line===rebuild+' --rewrite'
   const maintenance = rewrite || line===rebuild
-  if (setup ? calls.length>0 : !maintenance && (!/^\/ros-(frame|prove|present|session|review)$/.test(line) || !calls.length))
+  if (setup ? calls.length>0 : !maintenance && (!/^\/ros-(frame|prove|present|save|review)$/.test(line) || !calls.length))
     throw Error('请提交当前项目的阶段、交接、评审或迁移命令。新建与接管单独提交。')
   if (rewrite && !calls.length) throw Error('请附上整理好的文稿。仅预览请用 preview。')
   const skill = maintenance?'ros-rebuild':line.slice(1)
@@ -156,6 +184,7 @@ export async function runHost(directory:string, action:string, input:string, ask
     if (issues.length) throw Error(issues.join('\n'))
     if (typeof c.args.path==='string') {
       const path=normalizeArtifactPath(c.args.path)
+      if (path==='handoff.md' && !maintenance && skill!=='ros-save') throw Error('请用 ros-save 保存交接。')
       if (path.startsWith('rulings/')) throw Error('裁决只能由本人通过 research_decide 记录。')
       checkPath(path)
     }

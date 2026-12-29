@@ -3,7 +3,7 @@ import { isAbsolute } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { runHost } from './host.js'
 
-export type AskDecision = (message:string)=>Promise<string | null>
+export type AskDecision = (message:string, field?:{choices?:string[]})=>Promise<string | null>
 type Id = string | number
 type Message = { id?:Id; method?:string; params?:Record<string,unknown>; result?:unknown; error?:unknown }
 
@@ -11,9 +11,9 @@ const directory = {type:'string',description:'当前项目绝对目录。仅新�
 const tools = [
   {
     name:'research_submit',
-    description:'仅在当前科研会话已明确授权后直接执行，不再询问。仅提交本项目、本次任务的操作。预览和讨论不用。先读插件 OPERATIONS.md。插件故障只报告，不修改框架或安装副本。',
+    description:'仅在研究者显式调用对应技能并明确授权后执行。普通聊天不得提交。仅提交本项目、本次任务的操作。预览和讨论不用。先读插件 OPERATIONS.md。插件故障只报告，不修改框架或安装副本。',
     inputSchema:{type:'object',additionalProperties:false,required:['directory','command','calls'],properties:{
-      directory, command:{type:'string',description:'如 /ros-prove、/ros-session、/ros-project rebuild example --rewrite'},
+      directory, command:{type:'string',description:'如 /ros-prove、/ros-save、/ros-rebuild 改写'},
       calls:{type:'array',items:{type:'object',additionalProperties:false,required:['tool','args'],properties:{
         tool:{type:'string',enum:['research_write_artifact','research_run','research_write_figure','research_compile','research_retire']},
         args:{type:'object',description:'该工具的参数，省略由框架提供的身份、项目和格式。'},
@@ -22,7 +22,7 @@ const tools = [
   },
   {
     name:'research_decide',
-    description:'研究者明确要求检查表单、推进、回退、记录或撤回裁决时使用。只能由本人在会话表单中选择。未收到决定时停止，不自动重试。',
+    description:'研究者明确要求检查表单、推进、回退、新增、修改、撤回要求或管理当前项目时使用。只能由本人在会话表单中选择。未收到决定时停止，不自动重试。',
     inputSchema:{type:'object',additionalProperties:false,required:['directory'],properties:{directory}},
   },
 ]
@@ -37,13 +37,15 @@ export async function serve() {
   let active:Id|undefined
   let controller=new AbortController()
   let pending:{id:string; finish:(value:Message)=>void}|undefined
-  const ask:AskDecision = async message=>{
+  const ask:AskDecision = async (message,field)=>{
     controller.signal.throwIfAborted()
     if (!forms) throw Error('当前会话不支持研究者决定表单。未修改项目。请在支持 MCP 表单的 Codex 主会话中操作，或由本人使用 DSH 会话命令。')
-    const properties = {
-      choice:{type:'string',title:'你的决定',enum:['仅检查会话表单','推进阶段','回退阶段','记录裁决','撤回裁决']},
-      ruling_id:{type:'string',title:'撤回的裁决编号（仅撤回时填写）',description:'例如 r-003'},
-      note:{type:'string',title:'理由或裁决原话',description:'推进可留空。回退和撤回请写理由。'},
+    const actions = ['仅检查会话表单','推进阶段','回退阶段','新增要求','修改要求','撤回要求','修改项目标题','搬迁项目','删除项目']
+    const properties = field ? {
+      choice:{type:'string',title:field.choices?'请选择':'请填写',...(field.choices?{enum:field.choices}:{})},
+    } : {
+      choice:{type:'string',title:'你的决定',enum:actions},
+      note:{type:'string',title:'新增要求的完整原文，或回退阶段的理由',description:'其他操作请留空。修改与撤回时会显示要求原文。'},
     }
     const sent = Date.now()
     const reply = await new Promise<Message>(finish=>{
@@ -68,25 +70,25 @@ export async function serve() {
     }
     if (answer?.action!=='accept' || typeof answer.content?.choice!=='string')
       throw Error('研究者决定表单没有返回有效答复。未修改项目。')
-    const content = answer.content
-    const note = typeof content?.note==='string' ? content.note.trim() : ''
-    const ruling = typeof content?.ruling_id==='string' ? content.ruling_id.trim() : ''
-    if (ruling && content?.choice!=='撤回裁决') throw Error('填写裁决编号时请选择撤回裁决。未修改项目。')
-    if (content.choice==='仅检查会话表单') return null
-    if (content.choice==='推进阶段') {
-      if (note) throw Error('推进阶段无需填写理由。请核对操作。未修改项目。')
-      return '/ros-pass'
+    const {choice,note} = answer.content
+    if (Object.keys(answer.content).some(key=>!Object.hasOwn(properties,key))) throw Error('表单包含未请求的字段，未修改项目。')
+    if (field) {
+      if (field.choices && !field.choices.includes(choice as string)) throw Error('请在当前选项中选择。未修改项目。')
+      return String(choice)
     }
-    if (!note || /[\r\n]/.test(note)) throw Error('请用一行写下理由或裁决原话。未修改项目。')
-    if (content?.choice==='回退阶段') return '/ros-back '+note
-    if (ruling) {
-      if (!/^r-\d{1,6}$/i.test(ruling) || /^r-\d+\s/i.test(note)) throw Error('请单独填写一个裁决编号，理由栏只写理由。未修改项目。')
-      return '/ros-rule drop '+ruling+' '+note
-    }
-    const drop = /^r-\d{1,6}\s+.+$/i
-    if (content?.choice==='撤回裁决' && drop.test(note)) return '/ros-rule drop '+note
-    if (content?.choice==='记录裁决' && !/^drop\s+/i.test(note)) return '/ros-rule '+note
-    throw Error('请核对操作和裁决编号。未修改项目。')
+    const text=typeof note==='string'?note.trim():''
+    if (/[\r\n]/.test(text) || (text && choice!=='回退阶段' && choice!=='新增要求'))
+      throw Error('请核对决定与原文。未修改项目。')
+    if (choice==='仅检查会话表单') return null
+    if (choice==='推进阶段') return '/ros-pass'
+    if (choice==='回退阶段' && text) return '/ros-back '+text
+    if (choice==='新增要求') return '/ros-add-rule '+text
+    if (choice==='修改要求') return '/ros-edit-rule'
+    if (choice==='撤回要求') return '/ros-drop-rule'
+    if (choice==='修改项目标题') return '/ros-rename'
+    if (choice==='搬迁项目') return '/ros-move'
+    if (choice==='删除项目') return '/ros-remove'
+    throw Error('请核对操作，回退时需填写理由。未修改项目。')
   }
   async function invoke(id:Id, params:Record<string,unknown>) {
     const out:string[] = []

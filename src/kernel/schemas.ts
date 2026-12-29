@@ -935,7 +935,7 @@ function validateRulings(data: Record<string, unknown>): string[] {
     const id = needString(inner, 'id', prefix)
     needString(inner, 'quote', prefix, 4)
     needString(inner, 'rule', prefix, 4)
-    // 事故出处：这条规则对应哪次真实事故或哪次观测。人只说规则，事故由模型补；
+    // 事故出处：这条规则对应哪次真实事故或哪次观测。旧项目记录可带事故出处，模型不得代写；
     // 写完它，一条规则才可能因为"没再发生过"而被删掉。可选，缺了审计只提醒。
     if (raw.accident !== undefined && (typeof raw.accident !== 'string' || raw.accident.trim().length < 10)) {
       check.errors.push(`${prefix}accident 少于 10 个字：写清这条规则对应哪次事故或哪次观测`)

@@ -337,6 +337,7 @@ async function overview(root: string, since?: number, experimentId?: string, poi
   }
   const decisions = await get(RULINGS_PATH) ? await readRulings(root) : null
   const session = await get(HANDOFF_PATH) ? await readHandoff(root) : null
+  if (decisions?.rulings.some(r=>r.source==='back' && !r.dropped && !r.supersededBy)) warnings.push('有旧版回退记录待本人核对。请用 ros-rule 查看原话，不沿用旧版派生约束。')
   const h = session?.handoff
   if (!decisions?.present || decisions.parseErrors) warnings.push('裁决记录缺失或无法解析')
   if (!h) warnings.push('交接缺失或无法解析')
@@ -361,7 +362,7 @@ async function overview(root: string, since?: number, experimentId?: string, poi
     [PLAN_PATH]: front && { version, as_of: front.data.as_of, problem: excerpt(front.data.problem),
       claim: excerpt(front.data.claim) },
     [RULINGS_PATH]: decisions && decisions.rulings.filter(isActiveRuling)
-      .slice(-3).map(r => ({ id: r.id, quote: excerpt(r.quote) })),
+      .map(r => ({ scope:r.scope, quote:r.quote })),
     [HANDOFF_PATH]: h ? { at: h.at, plan_version: h.planVersion, stage: h.stage,
       progress: excerpt(handoffProgress(h.text)), open: h.open.slice(0, 4).map(item => excerpt(item, 300)),
       previousSuggestion: outdated ? null : excerpt(h.next) } : null,

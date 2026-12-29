@@ -1,17 +1,7 @@
-export declare const MAX_HUMAN_SKILLS = 7;
+export declare const MAX_HUMAN_SKILLS = 8;
 export declare const MAX_BODY_LINES = 120;
-/**
- * The exact registered catalog size; a test locks it.
- *
- * Seven human-invocable skills plus one maintenance skill. `ros-check` joined
- * in 2026-12-10 as a read-only prose check the human fires by hand: it has no
- * output, so it cannot be folded into a stage skill without arming a write.
- * `ros-rebuild` is not
- * typed by a human: `/ros-project rebuild|adopt` arms it, because reorganising a
- * whole project is a different authority class from producing one stage (see
- * docs/permission-model.md). It does not count against MAX_HUMAN_SKILLS.
- */
-export declare const EXPECTED_SKILL_COUNT = 8;
+/** Project adoption and rebuild share a separate maintenance skill. */
+export declare const EXPECTED_SKILL_COUNT = 9;
 /** Shared on-demand procedure documents, outside any skill directory. */
 export declare const REFERENCES_DIR = "references";
 /** A primary skill may point at this many reference documents. */

@@ -155,7 +155,7 @@ function renderText(context: Omit<ProjectContext, 'text'>): string {
   if (handoff !== null) {
     lines.push(...renderHandoffBrief(handoff))
   } else if (handoffError !== null) {
-    lines.push(`handoff=(读不出来：${clip(handoffError, 90)})，用 /ros-session 重写一份`)
+    lines.push(`handoff=(读不出来：${clip(handoffError, 90)})，用 /ros-save 重写一份`)
   } else if (timeline.total > 0) {
     lines.push(noHandoffLine())
   }
@@ -186,25 +186,18 @@ function renderText(context: Omit<ProjectContext, 'text'>): string {
     ? '(本阶段无对照要求)'
     : gate.comparisons.map((slot) => `${slot.at}${slot.covered ? '✓' : '✗'}`).join(' ')}`)
 
-  // The ledgers are summarised by their tail, never copied: a ruling is read in
-  // full when it is needed, and what the briefing has to carry is that it exists
-  // and what it roughly says.
-  // `scope` is how a ruling says where it applies. `global` (or an empty field)
-  // means every stage; a stage name means only that stage. Anything else is
-  // treated as global rather than silently dropped: a rule the human wrote must
-  // not disappear because of a spelling.
+  // Quote every applicable human requirement without clipping or using an AI paraphrase.
   const scoped = rulings.rulings.filter((ruling) => {
     if (!isActiveRuling(ruling)) return false
     const scope = ruling.scope.trim().toLowerCase()
-    return scope === '' || scope === 'global' || scope === project.stage
+    return !['frame','prove','present'].includes(scope) || scope === project.stage
   })
   lines.push(`rulings=${String(rulings.rulings.length)}${scoped.length === rulings.rulings.length ? '' : `（本段适用 ${String(scoped.length)} 条）`}${rulings.parseErrors > 0 ? `（${String(rulings.parseErrors)} 条读不出来）` : ''}`)
-  for (const ruling of scoped.slice(-3)) {
-    lines.push(`  - ${ruling.id} ${clip(ruling.rule, 90)}`)
-  }
+  if (rulings.rulings.some(r=>r.source==='back' && !r.dropped && !r.supersededBy)) lines.push('旧版回退记录请用 /ros-rule 核对，勿沿用派生约束。')
+  if (scoped.length) lines.push('要求原文='+JSON.stringify(scoped.map(({quote,scope})=>({quote,scope}))))
   // A lesson is five short fields; the tail is enough to stop a dead route
   // from being proposed again, which is the whole job of carrying it forward.
-  lines.push(`lessons=${String(lessons.lessons.length)}${lessons.legacy ? '（旧否决账，/ros-project rebuild 迁移）' : ''}${lessons.parseErrors > 0 ? `（${String(lessons.parseErrors)} 条读不出来）` : ''}`)
+  lines.push(`lessons=${String(lessons.lessons.length)}${lessons.legacy ? '（旧否决账，/ros-rebuild 迁移）' : ''}${lessons.parseErrors > 0 ? `（${String(lessons.parseErrors)} 条读不出来）` : ''}`)
   for (const lesson of lessons.lessons.slice(-3)) {
     lines.push(`  - ${lesson.id} ${clip(lesson.route, 44)} → 死于 ${clip(lesson.why, 44)}｜revive_if: ${clip(lesson.reviveIf, 40)}`)
   }
@@ -265,7 +258,7 @@ export async function buildContext(
     timeline,
     handoff,
     handoffError,
-    allowedSkills: [...new Set([next.skill, 'ros', 'ros-review', 'ros-session'])],
+    allowedSkills: [...new Set([next.skill, 'ros', 'ros-review', 'ros-session', 'ros-save'])],
     capabilities: [
       ...ARTIFACT_OWNERS.filter((owner) => stageOrder(owner.stage) <= stageOrder(stage)).map((owner) => owner.pattern),
       ...FIGURE_DIRS.filter((owner) => stageOrder(owner.stage) <= stageOrder(stage)).map((owner) => `${owner.pattern}/*`),

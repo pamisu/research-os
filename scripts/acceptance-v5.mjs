@@ -8,7 +8,7 @@
  * check is repeatable and cannot drift from the shipped code.
  *
  * Three-stage version: the human-authority steps are `/ros-pass`, `/ros-back`
- * and `/ros-rule` (the decision cards and `/ros-approve` are gone from the
+ * and `/ros-add-rule` (the decision cards and `/ros-approve` are gone from the
  * product, so nothing here may call them).
  *
  *   node scripts/acceptance-v5.mjs
@@ -254,7 +254,7 @@ async function main() {
     assert.equal(refused.kind, 'error')
     assert.match(refused.text, /手续不全/)
 
-    const rule = await run('ros-rule', '只用公开数据集，不碰需要申请的数据')
+    const rule = await run('ros-add-rule', '只用公开数据集，不碰需要申请的数据')
     assert.equal(rule.kind, 'success')
     const rulings = await readFile(join(root, RULINGS_PATH), 'utf8')
     assert.ok(rulings.includes('只用公开数据集，不碰需要申请的数据'), '原话要逐字写进裁决账')
@@ -262,7 +262,7 @@ async function main() {
     const added = ledger.events.findLast((item) => item.type === 'ruling.add')
     assert.equal(added.actor, 'human')
     assert.equal(host.tools.has('research_propose_decision'), false, '决策卡工具已删除')
-    record('7 /ros-rule 把人的一句话写成裁决；门禁未过时 /ros-pass 拒绝', `ruling.add actor=human`)
+    record('7 /ros-add-rule 把人的一句话写成裁决；门禁未过时 /ros-pass 拒绝', `ruling.add actor=human`)
   }
 
   // ── 8. a passing gate is what lets the human move on ────────────────────

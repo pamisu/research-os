@@ -1171,7 +1171,7 @@ export function Panel() {
               <div className="ros-empty-project">
                 <b>这个工作区还没有科研项目</b>
                 <p>框架在这里不拦任何东西。要开始，在会话里敲：</p>
-                <code>/ros-project new my-proj projects/my-proj 我的课题</code>
+                <code>/ros-new 我的课题</code>
                 <p className="muted">三个词是：项目 id（小写英文）、相对目录、显示标题。</p>
               </div>
             ) : null}
@@ -1305,7 +1305,7 @@ export function Panel() {
                 <Icon name="file" size={22} />
                 <div className="ros-empty-title">项目文件缺失</div>
                 <div>
-                  已登记，但 {projectRoot}/project.yaml 不存在或不可读。在会话输入 <code>/ros 补齐固定结构</code>。
+                  已登记，但 {projectRoot}/project.yaml 不存在或不可读。在会话输入 <code>/ros-rebuild</code>。
                 </div>
               </div>
             ) : null}

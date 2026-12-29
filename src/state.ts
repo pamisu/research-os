@@ -453,7 +453,7 @@ export async function collectState(workspacePath: string, entry: ProjectEntry): 
   const activeRulings = rulings.rulings.filter(isActiveRuling)
   const rulingsSummary: RulingsSummary = {
     count: activeRulings.length,
-    items: activeRulings.slice(0, 5).map((item) => ({ id: item.id, rule: item.rule, accident: item.accident })),
+    items: activeRulings.slice(0, 5).map((item) => ({ id: item.id, rule: item.quote, accident: item.accident })),
   }
   const lessonsSummary: LessonsSummary = {
     count: lessons.lessons.length,

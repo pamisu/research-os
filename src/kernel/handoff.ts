@@ -193,5 +193,5 @@ export function renderHandoffBrief(view: HandoffView): string[] {
 
 /** The one line a project without a handoff gets, instead of four. */
 export function noHandoffLine(): string {
-  return 'handoff=(无)：这个项目还没有会话交接。收工前让人敲 /ros-session 记一份，下一个会话的开工简报会带上它。'
+  return 'handoff=(无)：这个项目还没有会话交接。收工前让人敲 /ros-save 记一份，下一个会话的开工简报会带上它。'
 }

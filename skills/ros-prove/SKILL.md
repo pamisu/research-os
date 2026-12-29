@@ -42,4 +42,4 @@
 
 ## 参考
 按需读，不要一次全读：`../references/ros-prereg.md`、`ros-run.md`、`ros-verdict.md`、`ros-result-to-claim.md`、`ros-repro.md`、`ros-dev.md`、`ros-voice.md`（写判决与结论之前）。
-`/ros-project rebuild` 起的那一回合读 `ros-rebuild.md`：把散落的预注册、运行记录、结果数字归到 `experiments/` 与冻结表。
+`/ros-rebuild` 起的那一回合读 `ros-rebuild.md`：把散落的预注册、运行记录、结果数字归到 `experiments/` 与冻结表。

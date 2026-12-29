@@ -349,7 +349,7 @@ test('state projects the plan version and the three ledgers without re-deriving 
       assert.equal(state.plan.version, 2)
       assert.equal(state.plan.stale, true, 'survey 基于 v1，方案已是 v2')
       assert.equal(state.rulings.count, 1)
-      assert.deepEqual(state.rulings.items, [{ id: 'R-001', rule: '每个组件由一条反例逼出来。', accident: '' }])
+      assert.deepEqual(state.rulings.items, [{ id: 'R-001', rule: '不要拿别人的方法当骨干。', accident: '' }])
       assert.equal(state.lessons.count, 1)
       assert.equal(state.lessons.legacy, false)
       assert.equal(state.lessons.items[0].route, '把历史窗口加长。')

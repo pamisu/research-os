@@ -140,7 +140,7 @@ await check('each stage owns exactly one skill', () => {
   // `ros-rebuild` is primary too, but only `/ros-project` opens it; the count
   // that matters is what a human may type.
   const primary = [...catalog.skills.values()].filter((skill) => skill.kind === 'primary' && skill.name !== 'ros-rebuild')
-  assert.equal(primary.length, STAGES.length + 4, '阶段技能 3 个 + 跨阶段评审、交接、只读推荐与只读体检 4 个')
+  assert.equal(primary.length, STAGES.length + 5, '阶段技能和跨阶段的评审、接手、保存、建议与检查')
   return STAGES.map((stage) => `${stage}=${STAGE_SKILL[stage]}`).join(', ')
 })
 

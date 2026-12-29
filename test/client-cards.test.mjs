@@ -53,7 +53,8 @@ test('the shipped client bundle boots and claims one transcript row per read-onl
   assert.deepEqual([...bundle.COMMAND_CARDS].sort(), [
     'ros-back', 'ros-disable', 'ros-doctor', 'ros-enable',
     'ros-pass', 'ros-project', 'ros-rule', 'ros-use',
-  ])
+    'ros','ros-add-rule','ros-edit-rule','ros-drop-rule','ros-new','ros-adopt','ros-rebuild','ros-rename','ros-move','ros-remove',
+  ].sort())
   const { ctx, registered, listened, injected } = recordingContext()
   bundle.apply(ctx)
 

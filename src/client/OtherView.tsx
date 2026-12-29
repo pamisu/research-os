@@ -314,7 +314,7 @@ export function OtherView({
       {structureMissing ? (
         <div className="ros-notice">
           <strong>固定结构未补齐</strong>
-          <div>缺少：{structure.missing.join('、')}。在会话输入 <code>/ros 补齐固定结构</code>。</div>
+          <div>缺少：{structure.missing.join('、')}。在会话输入 <code>/ros-rebuild</code>。</div>
         </div>
       ) : null}
 
@@ -333,7 +333,7 @@ export function OtherView({
               <Icon name="copy" size={13} />
               复制整理指令
             </button>
-            <span className="ros-hint">接管与检查在会话里做：<code>/ros 完成接管</code></span>
+            <span className="ros-hint">接管与检查在会话里做：<code>/ros-adopt</code></span>
           </div>
         </div>
       ) : null}

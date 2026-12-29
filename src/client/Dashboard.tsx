@@ -239,7 +239,7 @@ export function RulingsPanel({ rulings }: { rulings: RulingsSummary }) {
  */
 export function LessonsPanel({ lessons }: { lessons: LessonsSummary }) {
   const legacyHint = (
-    <p className="ros-hint">旧否决账还没迁移：跑 /ros-project rebuild 转成教训账</p>
+    <p className="ros-hint">旧否决账还没迁移：跑 /ros-rebuild 转成教训账</p>
   )
   if (lessons.count === 0) {
     return lessons.legacy

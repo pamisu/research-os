@@ -133,7 +133,7 @@ test('the briefing carries four lines at most, and a missing handoff says so', a
     assert.match(lines[0], /^handoff=2026-12-08 15:40 stage=prove plan=v3 之后2条事件（已落后：/)
     assert.match(lines[1], /下一步：先把 e2 的基线定下来/)
     assert.match(lines[2], /悬而未决 2 条：/)
-    assert.match(noHandoffLine(), /\/ros-session/)
+    assert.match(noHandoffLine(), /\/ros-save/)
   } finally {
     await rm(root, { recursive: true, force: true })
   }
@@ -179,5 +179,5 @@ test('every skill start carries the handoff, not only /ros-session', async () =>
 test('/ros routes the plain words about a handoff to the session skill', () => {
   assert.equal(resolveRouterSkill('记一下交接', 'prove'), 'ros-session')
   assert.equal(resolveRouterSkill('新会话，接手看看', 'present'), 'ros-session')
-  assert.equal(resolveRouterSkill('把调研补完', 'frame'), 'ros-frame')
+  assert.equal(resolveRouterSkill('把调研补完', 'frame'), 'ros-next')
 })

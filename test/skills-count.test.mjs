@@ -25,7 +25,7 @@ import {
 const SKILLS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'skills')
 
 /** Three stages, three cross-stage skills, one maintenance skill. */
-const SKILL_NAMES = ['ros-check', 'ros-frame', 'ros-next', 'ros-present', 'ros-prove', 'ros-rebuild', 'ros-review', 'ros-session']
+const SKILL_NAMES = ['ros-check', 'ros-frame', 'ros-next', 'ros-present', 'ros-prove', 'ros-rebuild', 'ros-review', 'ros-save', 'ros-session']
 /** Armed by /ros-project, never typed by a human: a different authority class. */
 const MAINTENANCE_SKILL_NAMES = ['ros-rebuild']
 const STAGE_SKILL_NAMES = ['ros-frame', 'ros-prove', 'ros-present']
@@ -44,14 +44,14 @@ const HUMAN_COMMANDS = [
  * advisor; detail lives in reference documents. A seventh skill needs a
  * deliberate change to this test.
  */
-test('the catalog is eight skills: three stages, review, session, next, check, and the maintenance one', () => {
+test('the catalog separates saving from resuming across nine skills: three stages, review, session, next, check, and the maintenance one', () => {
   const catalog = loadCatalog()
   assert.deepEqual(catalog.errors, [])
-  assert.equal(EXPECTED_SKILL_COUNT, 8)
-  assert.equal(MAX_HUMAN_SKILLS, 7)
-  assert.equal(catalog.skills.size, 8)
+  assert.equal(EXPECTED_SKILL_COUNT, 9)
+  assert.equal(MAX_HUMAN_SKILLS, 8)
+  assert.equal(catalog.skills.size, 9)
   // The budget counts what a human may type; maintenance is not in that budget.
-  assert.equal(catalog.human.length, 7)
+  assert.equal(catalog.human.length, 8)
   assert.deepEqual(
     [...catalog.skills.keys()].sort(),
     SKILL_NAMES,
@@ -84,7 +84,7 @@ test('the read-only skills are next and check: no outputs, and the kernel blocks
   const catalog = loadCatalog()
   // Two read-only skills, for two different questions a human asks: what to do
   // next, and whether the text they are about to read is readable.
-  for (const name of ['ros-next', 'ros-check']) {
+  for (const name of ['ros-next', 'ros-check','ros-session']) {
     const skill = catalog.skills.get(name)
     assert.ok(skill !== undefined)
     assert.equal(skill.readOnly, true)
@@ -126,12 +126,13 @@ test('every registered skill is startable by a command and vice versa', () => {
   for (const skill of commands) {
     assert.ok(catalog.skills.has(skill), `command ${skill} has no skill`)
   }
-  // Seven skill commands, one per human-invocable skill.
-  assert.equal(Object.keys(SKILL_COMMANDS).length, 7)
-  // Seven skill commands plus nine command-only ones: the /ros router, pass,
-  // back, rule, project, doctor, use, enable, disable.
-  assert.equal(COMMAND_NAMES.length, Object.keys(SKILL_COMMANDS).length + 9)
-  assert.equal(COMMAND_NAMES.length, 16)
+  assert.equal(Object.keys(SKILL_COMMANDS).length, catalog.human.length)
+  assert.equal(COMMAND_NAMES.length,new Set(COMMAND_NAMES).size)
+  assert.equal(COMMAND_AUTHORITY['ros-save'],'stage')
+  for(const name of ['ros','ros-session','ros-rule']) assert.equal(COMMAND_AUTHORITY[name],'read')
+  for(const name of ['ros-add-rule','ros-edit-rule','ros-drop-rule','ros-new','ros-rename','ros-move','ros-remove']){
+    assert.equal(COMMAND_AUTHORITY[name],'human')
+  }
   // The retired seven-stage commands and the two decision-card commands are
   // gone from the registry, not merely undocumented.
   for (const name of RETIRED_COMMANDS) {

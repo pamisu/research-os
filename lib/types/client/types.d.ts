@@ -47,6 +47,7 @@ export interface Ruling {
         reason: string;
     };
     supersededBy?: string;
+    source?: string;
 }
 export interface RulingLedger {
     rulings: Ruling[];
@@ -321,7 +322,7 @@ export interface LessonSummary {
     reviveIf: string;
     salvaged: string[];
 }
-/** 教训账的投影：`legacy` 为真时旧否决账还没迁移，等 `/ros-project rebuild` 处理。 */
+/** 教训账的投影：`legacy` 为真时旧否决账还没迁移，等 `/ros-rebuild` 处理。 */
 export interface LessonsSummary {
     count: number;
     items: LessonSummary[];
