@@ -161,10 +161,6 @@ export interface BackInput {
     readonly actor: 'human';
 }
 export interface BackResult extends StageAdvance {
-    /** The ruling the rollback reason was transcribed into. */
-    readonly ruling?: {
-        readonly id: string;
-    };
 }
 /**
  * Roll a stage back after it passed.
@@ -172,9 +168,7 @@ export interface BackResult extends StageAdvance {
  * This is the only backward action, and it moves the stage only. The plan is a
  * separate document with its own version: a revision bumps it at the moment of
  * writing (the write channel owns the number), so going back a stage is not a
- * plan change and does not invalidate anything by itself. The human's reason is
- * still transcribed verbatim into the ruling ledger, because a reason that only
- * lives in a chat log is lost.
+ * plan change and does not invalidate anything by itself. The stage event preserves the reason verbatim.
  *
  * A rollback leaves the route's files where they are. Whether a route is dead is
  * decided when the plan is revised or when someone calls `research_retire`, not

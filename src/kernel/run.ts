@@ -12,6 +12,20 @@ import { fileSha256 } from './hash.js'
 
 export const RUN_PATH = (id: string): string => `experiments/${id}/run.yaml`
 
+/** Only execution reports supply actual seeds. A preregistration gives a budget. */
+export function reportedSeeds(doc: Record<string, unknown> | null): (number | string)[] {
+  const values = Array.isArray(doc?.seeds) ? doc.seeds : []
+  const seeds = new Set<number | string>()
+  for (const value of [...values, doc?.seed]) {
+    if (typeof value === 'number' && Number.isSafeInteger(value)) seeds.add(value)
+    if (typeof value === 'string' && value.trim()) {
+      const key = value.trim()
+      seeds.add(String(Number(key)) === key && Number.isSafeInteger(Number(key)) ? Number(key) : key)
+    }
+  }
+  return [...seeds]
+}
+
 export interface RunCheck {
   readonly present: boolean
   readonly verified: boolean

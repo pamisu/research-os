@@ -40,7 +40,7 @@ import type { LedgerRead } from './kernel/ledger.js'
 import { readEvents } from './kernel/ledger.js'
 import type { Digest } from './kernel/digest.js'
 import { readDigest } from './kernel/digest.js'
-import { readComparisons, readLessons, readPlanState, readRulings } from './kernel/records.js'
+import { isActiveRuling, readComparisons, readLessons, readPlanState, readRulings } from './kernel/records.js'
 import { splitFrontmatter, validateFile, validateText } from './kernel/schemas.js'
 
 export { STAGES, STAGE_LABELS, isStage, expandPattern }
@@ -450,9 +450,10 @@ export async function collectState(workspacePath: string, entry: ProjectEntry): 
   // 方案版本与失效：待重签与否以当前门禁为准，不在这里重新实现一遍比较逻辑。
   const stalePlan = gate.stale.length > 0
   const plan: PlanSummary = { version: planState.version, asOf: planState.asOf, stale: stalePlan }
+  const activeRulings = rulings.rulings.filter(isActiveRuling)
   const rulingsSummary: RulingsSummary = {
-    count: rulings.rulings.length,
-    items: rulings.rulings.slice(0, 5).map((item) => ({ id: item.id, rule: item.rule, accident: item.accident })),
+    count: activeRulings.length,
+    items: activeRulings.slice(0, 5).map((item) => ({ id: item.id, rule: item.rule, accident: item.accident })),
   }
   const lessonsSummary: LessonsSummary = {
     count: lessons.lessons.length,

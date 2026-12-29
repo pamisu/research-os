@@ -2788,6 +2788,9 @@ async function readEvents(root, limit = 60) {
 */
 const PLAN_PATH = "plan.md";
 const RULINGS_PATH = "rulings/rulings.yaml";
+function isActiveRuling(ruling) {
+	return ruling.dropped === void 0 && !ruling.supersededBy;
+}
 function isRecord(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -3845,7 +3848,7 @@ async function overview(root, since, experimentId, pointer, methods) {
 			problem: excerpt(front.data.problem),
 			claim: excerpt(front.data.claim)
 		},
-		[RULINGS_PATH]: decisions && decisions.rulings.filter((r) => !r.dropped && !r.supersededBy).slice(-3).map((r) => ({
+		[RULINGS_PATH]: decisions && decisions.rulings.filter(isActiveRuling).slice(-3).map((r) => ({
 			id: r.id,
 			quote: excerpt(r.quote)
 		})),

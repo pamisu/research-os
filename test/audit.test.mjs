@@ -221,6 +221,51 @@ test('clean project has no audit errors and only diligence warnings', async () =
   }
 })
 
+test('an old verdict keeps evidence checks while current prose still catches TODOs', async () => {
+  const {ws, root} = await project()
+  try {
+    const dir = join(root,'experiments/e1')
+    await mkdir(dir,{recursive:true})
+    await writeFile(join(dir,'verdict.md'), [
+      '---','experiment: e1','based_on_plan: 1','verdict: refute','attribution: [config]',
+      'attribution_evidence: [experiments/e1/absent.json]','next_change: stop','next_detail: stop this version',
+      '---','TODO',
+    ].join('\n'))
+    const plan = await readPlanState(root)
+    const old = await audit(root,'prove',{plan:{...plan,version:2}})
+    assert.ok(has(old.errors,'verdict.evidence_missing'))
+    assert.ok(!has(old.errors,'prose.placeholder'))
+    const current = await audit(root,'prove',{plan:{...plan,version:1}})
+    assert.ok(has(current.errors,'prose.placeholder'))
+  } finally { await rm(ws,{recursive:true,force:true}) }
+})
+
+test('nested comparisons need a common metric and a valid denominator mapping', async () => {
+  const {ws, root} = await project()
+  try {
+    const dir = join(root, 'experiments/e1')
+    await mkdir(dir, {recursive:true})
+    const results = {
+      experiment:'e1', seed:0, metrics:{a:{rate:0.5}, b:{rate:0.4}, seconds:2},
+      comparisons:[{method:'a',baseline:'b',metric:'rate'}],
+      denominators:{cases:10},
+      metric_definitions:{'a.rate':{denominator:'denominators.cases'},
+        'b.rate':{denominator:'denominators.cases'},seconds:{kind:'duration'}},
+    }
+    async function check(kind) {
+      await writeFile(join(dir,'prereg.yaml'), PREREG + 'experiment_type: ' + kind + '\n')
+      await writeFile(join(dir,'results.json'), JSON.stringify(results))
+      return codes((await audit(root,'prove')).warnings).filter(code => code.startsWith('results.'))
+    }
+    assert.deepEqual(await check('comparison'), [])
+    results.comparisons[0].baseline = 'a'
+    assert.ok((await check('comparison')).includes('results.baseline.missing'))
+    assert.deepEqual(await check('collection'), [])
+    results.denominators.cases = 0
+    assert.ok((await check('collection')).includes('results.denominator.missing'))
+  } finally { await rm(ws,{recursive:true,force:true}) }
+})
+
 test('more seeds than the ledger permits is an error, and a named permit clears it', async () => {
   // 随决策卡机制移除：原来第二个种子由一张批准卡放行，现在必须是一条裁决。
   const seedFixtures = async (root, extra) => {
@@ -241,6 +286,24 @@ test('more seeds than the ledger permits is an error, and a named permit clears 
     ].join('\n'))
   }
 
+  const legacy = await project()
+  try {
+    await seedFixtures(legacy.root, [])
+    const path = join(legacy.root, 'experiments/e1/run.yaml')
+    const raw = (await readFile(path, 'utf8')).replace('seeds: [1, 2]', '')
+    await writeFile(path, raw)
+    const single = await audit(legacy.root, 'prove')
+    assert.ok(!has(single.errors, 'run.seeds.unauthorized'))
+    assert.ok(!has(single.warnings, 'run.seeds.unknown'))
+    await writeFile(path, raw.replace('exit_code: 0','exit_code: 1').replace(/outputs:.*/, 'outputs: []'))
+    const failed = await audit(legacy.root, 'prove')
+    assert.ok(has(failed.warnings, 'run.seeds.unknown'))
+    assert.ok(!has(failed.errors, 'run.seeds.unauthorized'))
+    assert.ok(has(failed.errors, 'run.results_untracked'))
+  } finally {
+    await rm(legacy.ws, { recursive: true, force: true })
+  }
+
   const denied = await project()
   try {
     await seedFixtures(denied.root, [])
@@ -254,7 +317,14 @@ test('more seeds than the ledger permits is an error, and a named permit clears 
   try {
     await seedFixtures(permitted.root, ['seed_permit: R-001'])
     await mkdir(join(permitted.root, 'rulings'), { recursive: true })
-    await writeFile(join(permitted.root, 'rulings/rulings.yaml'), RULINGS)
+    const file = join(permitted.root, 'rulings/rulings.yaml')
+    const grant = RULINGS.replace(/quote: .*/, 'quote: 允许实验 e1 使用至多 3 个种子')
+    for (const invalid of [RULINGS, grant.replace('e1', 'e2'), grant.replace('3 个', '1 个'),
+      grant + '    dropped: {reason: withdrawn}\n', grant + '    superseded_by: R-002\n']) {
+      await writeFile(file, invalid)
+      assert.ok(has((await audit(permitted.root, 'prove')).errors, 'run.seeds.unauthorized'))
+    }
+    await writeFile(file, grant)
     const report = await audit(permitted.root, 'prove')
     assert.equal(report.errors.filter((item) => item.code === 'run.seeds.unauthorized').length, 0)
   } finally {

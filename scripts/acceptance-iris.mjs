@@ -161,19 +161,19 @@ try {
     record('7 成稿是最后一段：/ros-pass 被拒', 'present')
   }
 
-  // ── 8. 回退：方案版本不变、下游不因回退过期、原话进裁决账、旧产物不动 ──
+  // ── 8. 回退：方案版本不变、下游不因回退过期、原话逐字记入阶段事件、旧产物不动 ──
   {
     const reason = '护栏只记忆不判对象，先把判定对象改对'
     const back = await backStage(byId('iris-prove').root, { project: 'iris-prove', reason, actor: 'human' })
     if (back.to !== 'prove') throw new Error(`回退目标不对：${back.to}`)
     const plan = await readPlanState(byId('iris-prove').root)
     if (plan.version !== 1) throw new Error(`回退不改方案版本，应该是 1，实际 ${String(plan.version)}`)
-    const rulings = await readFile(join(byId('iris-prove').root, 'rulings/rulings.yaml'), 'utf8')
-    if (!rulings.includes(reason)) throw new Error('裁决账里没有人的原话')
+    const ledger = await readEvents(byId('iris-prove').root, 100)
+    if (ledger.events.findLast(e => e.type === 'stage.back')?.data?.reason !== reason) throw new Error('回退事件缺少原话')
     const gate = await checkStage(byId('iris-prove').root, 'prove')
     if (gate.stale.length !== 0) throw new Error('回退不改方案，不应有产物因为回退待重签')
     if ((await readStage(byId('iris-prove').root)) !== 'prove') throw new Error('回退后 stage 应该是 prove')
-    record('8 /ros-back 从成稿退回实证：方案版本不变、原话逐字进裁决账', `stale=${String(gate.stale.length)}`)
+    record('8 /ros-back 从成稿退回实证：方案版本不变、原话逐字记入阶段事件', `stale=${String(gate.stale.length)}`)
   }
 
   // ── 9. 回退也要人类、也要理由 ────────────────────────────────────────────

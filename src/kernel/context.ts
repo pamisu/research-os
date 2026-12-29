@@ -19,7 +19,7 @@ import { ARTIFACT_OWNERS, FIGURE_DIRS, stageOrder } from './capability.js'
 import type { LedgerRead } from './ledger.js'
 import { readEvents } from './ledger.js'
 import type { ComparisonSet, LessonLedger, PlanState, RulingLedger } from './records.js'
-import { readComparisons, readLessons, readPlanState, readRulings } from './records.js'
+import { isActiveRuling, readComparisons, readLessons, readPlanState, readRulings } from './records.js'
 import type { NextAction, Stage, StageGate, StageIntegrity } from './stage.js'
 import { checkStage, nextAction, readStage, stageIntegrity } from './stage.js'
 import type { HandoffView } from './handoff.js'
@@ -194,6 +194,7 @@ function renderText(context: Omit<ProjectContext, 'text'>): string {
   // treated as global rather than silently dropped: a rule the human wrote must
   // not disappear because of a spelling.
   const scoped = rulings.rulings.filter((ruling) => {
+    if (!isActiveRuling(ruling)) return false
     const scope = ruling.scope.trim().toLowerCase()
     return scope === '' || scope === 'global' || scope === project.stage
   })

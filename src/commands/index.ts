@@ -733,7 +733,7 @@ async function appendRuling(root: string, project: string, quote: string): Promi
   let highest = 0
   for (const item of existing) {
     const id = typeof item === 'object' && item !== null ? (item as { id?: unknown }).id : undefined
-    const match = typeof id === 'string' ? /^R-(\d+)$/.exec(id) : null
+    const match = typeof id === 'string' ? /^R-(\d+)$/i.exec(id) : null
     if (match !== null) highest = Math.max(highest, Number.parseInt(match[1] ?? '0', 10))
   }
   const ruling = {
@@ -782,11 +782,14 @@ async function dropRuling(root: string, id: string, reason: string): Promise<{ r
     ? { ...(parsed as Record<string, unknown>) }
     : {}
   const existing = Array.isArray(doc.rulings) ? doc.rulings : []
-  const index = existing.findIndex((item) => {
+  const matches = existing.filter((item) => {
     const value = typeof item === 'object' && item !== null ? (item as { id?: unknown }).id : undefined
     return typeof value === 'string' && value.trim().toUpperCase() === target
   })
-  if (index < 0) throw new Error(`裁决账里没有 ${target}`)
+  if (!matches.length) throw new Error(`裁决账里没有 ${target}`)
+  if (matches.length !== 1) throw new Error('裁决编号重复，未撤回。')
+  if (matches[0].dropped || matches[0].superseded_by) throw new Error('裁决已经撤回或被取代，保留原记录。')
+  const index = existing.indexOf(matches[0])
   const at = today()
   const rulings = existing.map((item, position) => position === index && typeof item === 'object' && item !== null
     ? { ...(item as Record<string, unknown>), dropped: { at, reason: why } }
@@ -1161,16 +1164,11 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
   /**
    * The backward human action: roll the current stage back, with a reason.
    *
-   * The kernel does the work the model would otherwise mislay: the plan version
-   * goes up, every derived artifact becomes stale by construction, and the
-   * human's reason is transcribed verbatim into the ruling ledger. Nothing is
-   * archived: a dead route leaves a lesson and no files, so the project stays
-   * readable as it evolves. This command only refuses to run without a reason —
-   * "撤回" without one is how a route gets lost.
+   * Keep the reason in the stage event. Only ros-rule creates a ruling.
    */
   disposers.push(registry.register({
     name: 'ros-back',
-    description: '人类回退阶段：/ros-back <理由>。只移动阶段，不改方案版本；理由必填，原话逐字写进 rulings/rulings.yaml。',
+    description: '人类回退阶段：/ros-back <理由>。只移动阶段，不改方案版本；理由必填，原话记入 stage.back。',
     input: { hint: '为什么撤回这一段（必填，会逐字记录）' },
     async handler(invocation) {
       const reason = invocation.rawInput.trim()
@@ -1179,7 +1177,7 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
           kind: 'error',
           text: [
             '用法：/ros-back <理由>',
-            '理由必填：人为什么撤回这一段。这句话会逐字写进 rulings/rulings.yaml，成为一条约束后续所有版本的裁决。',
+            '理由必填：人为什么撤回这一段。原话记入 stage.back。',
           ].join('\n'),
         }
       }

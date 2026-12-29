@@ -243,7 +243,7 @@ test('backStage: human only, a reason is required, only backwards, and the versi
   }
 })
 
-test('backStage moves the stage only: the plan version stays, the reason is a ruling, old evidence stays usable', async () => {
+test('backStage moves the stage only: the plan version stays, the reason stays in the event, old evidence stays usable', async () => {
   const { ws, root } = await project()
   try {
     await setStage(root, 'prove')
@@ -260,14 +260,10 @@ test('backStage moves the stage only: the plan version stays, the reason is a ru
     assert.match(await readFile(join(root, 'plan.md'), 'utf8'), /^version: 1$/m)
     assert.equal(await readStage(root), 'frame')
 
-    // The human's words are a ruling, verbatim, and marked as produced by the
-    // rollback: a reason that only lives in a chat log is one the next version
-    // can quietly ignore.
-    const rulings = await readRulings(root)
-    const added = rulings.rulings.find((ruling) => ruling.quote === reason)
-    assert.ok(added !== undefined, JSON.stringify(rulings.rulings))
-    assert.equal(added.id, back.ruling?.id)
-    assert.match(await readFile(join(root, 'rulings/rulings.yaml'), 'utf8'), /source: back/)
+    const event = (await readEvents(root, 50)).events.find(row => row.type === 'stage.back')
+    assert.deepEqual(event.data, { from: 'prove', to: 'frame', reason })
+    assert.deepEqual(event.generated, ['project.yaml'])
+    assert.equal((await readRulings(root)).rulings.some(r => r.quote === reason), false)
 
     // Nothing was labelled, nothing was deleted, and the old evidence does not
     // block the frame gate: it waits for its own stage.

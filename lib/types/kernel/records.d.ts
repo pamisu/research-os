@@ -32,6 +32,8 @@ export interface Ruling {
     };
     readonly supersededBy?: string;
 }
+export declare function isActiveRuling(ruling: Ruling): boolean;
+export declare function permitsSeeds(ledger: RulingLedger, permit: unknown, experiment: string, count: number): boolean;
 export interface RulingLedger {
     readonly rulings: readonly Ruling[];
     readonly parseErrors: number;

@@ -54,6 +54,19 @@ export interface Ruling {
   readonly supersededBy?: string
 }
 
+export function isActiveRuling(ruling: Ruling): boolean {
+  return ruling.dropped === undefined && !ruling.supersededBy
+}
+
+export function permitsSeeds(ledger: RulingLedger, permit: unknown, experiment: string, count: number): boolean {
+  if (typeof permit !== 'string' || !permit.trim()) return false
+  const matches = ledger.rulings.filter(r => r.id.toLowerCase() === permit.trim().toLowerCase())
+  const ruling = matches.length === 1 ? matches[0] : undefined
+  if (!ruling || !isActiveRuling(ruling)) return false
+  const grant = /^允许实验 (\S+) 使用至多 (\d+) 个种子$/.exec(ruling.quote)
+  return grant?.[1] === experiment && Number.isSafeInteger(Number(grant[2])) && Number(grant[2]) >= count
+}
+
 export interface RulingLedger {
   readonly rulings: readonly Ruling[]
   readonly parseErrors: number

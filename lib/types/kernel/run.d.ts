@@ -1,4 +1,6 @@
 export declare const RUN_PATH: (id: string) => string;
+/** Only execution reports supply actual seeds. A preregistration gives a budget. */
+export declare function reportedSeeds(doc: Record<string, unknown> | null): (number | string)[];
 export interface RunCheck {
     readonly present: boolean;
     readonly verified: boolean;

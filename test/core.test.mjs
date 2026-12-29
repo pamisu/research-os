@@ -142,7 +142,7 @@ test('project roots reject traversal and symlink escapes', async () => {
     await mkdir(join(ws, 'p'), { recursive: true })
     await writeFile(join(outside, 'secret'), 'x')
     await assert.rejects(() => normalizeProjectRoot(ws, '../outside'))
-    await symlink(outside, join(ws, 'escape'))
+    await symlink(outside, join(ws, 'escape'), process.platform === 'win32' ? 'junction' : 'dir')
     await assert.rejects(() => normalizeProjectRoot(ws, 'escape'))
   } finally {
     await rm(ws, { recursive: true, force: true })
@@ -304,7 +304,7 @@ test('removeProject deletes folder, row and adoption records, and refuses the wo
     try {
       await writeFile(join(outside, 'keep-me'), 'x')
       await writeRegistry(ws, [{ id: 'link', root: 'projects/link', title: 'L', lifecycle: 'active' }])
-      await symlink(outside, join(ws, 'projects', 'link'))
+      await symlink(outside, join(ws, 'projects', 'link'), process.platform === 'win32' ? 'junction' : 'dir')
       await assert.rejects(() => removeProject(ws, { id: 'link', root: 'projects/link', title: 'L', lifecycle: 'active' }), /symbolic link/)
       assert.deepEqual((await readRegistry(ws)).entries.map((item) => item.id), ['link'])
       await stat(join(outside, 'keep-me'))

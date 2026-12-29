@@ -279,6 +279,8 @@ test('lessons/v1 checks the words a later plan must not contain', () => {
 
 test('results/v1 lets a fold strip exist only when it says what one fold is', () => {
   const results = (extra) => JSON.stringify({ experiment: 'e1', seed: 0, metrics: { ASR: 0.16 }, denominators: { calls: 150 }, ...extra }, null, 2)
+  assert.equal(validateText('results/v1',results({seed:undefined,seeds:[0,1]})).ok,true)
+  assert.equal(validateText('results/v1',results({seed:undefined,seeds:[]})).ok,false)
   const ok = validateText('results/v1', results({ per_fold: [0.14, 0.17, 0.17], fold_split: '三个任务族各一份' }))
   assert.equal(ok.ok, true, ok.errors.join('; '))
 

@@ -277,8 +277,8 @@ permit 只在内存里，插件重启即失效；没人按命令就没有 permit
 | `comparisons/*.yaml` | `comparison/v1` | `id`、`at`（七格之一）、`supports`、`verdict`、`ours`、`diff`、`check`、`cite`、`quote` |
 | `rulings/rulings.yaml` | `rulings/v1` | `rulings[].id/quote/rule`、`check`；可选 `accident`、`revives`、`clears_stall`、`dropped` |
 | `lessons/lessons.yaml` | `lessons/v1` | `lessons[].id/route/why/cite/revive_if`、`avoid`(2–4)、`salvaged[]` |
-| `experiments/*/prereg.yaml` | `prereg/v1` | `id/question/hypothesis/predictions/distinguish{pair,how}/data/split/baselines/methods/metrics/support_threshold/failure_threshold/budget/stop_condition/status` |
-| `experiments/*/results.json` | `results/v1` | `experiment`、`metrics`；可选 `per_fold`（≥2 点）+`fold_split` |
+| `experiments/*/prereg.yaml` | `prereg/v1` | `id/question/hypothesis/predictions/distinguish{pair,how}/data/split/baselines/methods/metrics/support_threshold/failure_threshold/budget/stop_condition/status`。可选 `experiment_type`，采集和可行性验证可省略基线 |
+| `experiments/*/results.json` | `results/v1` | `experiment`、`metrics`、`seed` 或 `seeds`。可选 [comparisons 与 metric_definitions](../skills/references/ros-prereg.md#结果与对照)、 `per_fold`（≥2 点）+`fold_split` |
 | `experiments/*/verdict.md` | `verdict/v1` | `experiment/verdict/attribution/attribution_evidence/next_change/next_detail/diagnosis/mechanism/positive_signal/description/minimal_repro/cost` |
 | `experiments/*/run.yaml` | `run/v1` | `experiment`、`command`；`machine` 段由 `research_run` 写，手改被拒 |
 | `evidence/frozen.yaml` | `frozen/v1` | `numbers[]`，每行带来源与运行；可标 `retired_by`+`retired_at` |
@@ -390,11 +390,10 @@ pass = 产物齐
 
 ### 5.4 回退
 
-`/ros-back <理由>` 做三件事（`backStage`）：
+`/ros-back <理由>` 由 `backStage` 执行。
 
 1. 阶段退回上一段，`project.yaml` 更新 `stage` 与 `updated`。
-2. 人给的理由逐字写进裁决账，成为一条约束后续方案的裁决。
-3. 账本追加 `stage.back`，带 `from`/`to`/理由。
+2. 账本追加 `stage.back`，带 `from`/`to`/理由。
 
 回退不升方案版本、不归档、不删文件。要改方案，在当前阶段直接写 `plan.md`，版本由写入通道加一；
 要清理确定死掉的路线，走 `research_retire`（§9.10）。
@@ -623,7 +622,7 @@ facts 把 7 个工具算作契约工具：`context`、`skill_start`、`write_art
 `describeGate` 的句子原样打出来，人看到的是「缺什么」而不是「失败」。
 
 `/ros-back` 是唯一的后退动作，理由必填。它调 `backStage`，只移动阶段、不改方案版本，
-回执会说明这一点，并告诉你理由记在裁决账第几条。改方案走写通道写 `plan.md`，版本自动加一。
+回执会说明这一点，并说明理由已记入阶段事件。如需长期约束，请另记裁决。改方案走写通道写 `plan.md`，版本自动加一。
 
 `/ros-rule` 把人的一句话逐字写进 `rulings/rulings.yaml`：`quote` 与 `rule` 是同一句，
 `check` 先写 `{kind:'manual', ref:'待补'}`，`scope` 写 `global`，`accident` 留空等人补。
@@ -1642,7 +1641,7 @@ projects:
 
 | 层 | 命令 | 规模 | 证明什么 |
 |---|---|---|---|
-| 单元测试 | `pnpm test` | 321 条，28 个文件 | 内核、工具、命令、界面投影的行为 |
+| 单元测试 | `pnpm test` | 324 条，28 个文件 | 内核、工具、命令、界面投影的行为 |
 | 技能 eval | `node scripts/skill-eval.mjs` | 57 条检查 | 技能清单合法、技能行为可复现、反例被拒 |
 | 审计演示 | `node scripts/audit-demo.mjs` | 7 类缺陷 | 每条规则真的会报，修好后回到 0 error |
 | 验收 v5 | `node scripts/acceptance-v5.mjs` | 10 步 | 单入口写通道、命令、视图态 |
@@ -1659,8 +1658,8 @@ projects:
 
 | 文件 | 条数 | 覆盖 |
 |---|---|---|
-| `audit.test.mjs` | 39 | 每条主要规则的正例与反例 |
-| `codex-host.test.mjs` | 9 | 会话授权、目录隔离、项目迁移、正式写入、执行和阶段检查 |
+| `audit.test.mjs` | 41 | 每条主要规则的正例与反例 |
+| `codex-host.test.mjs` | 10 | 会话授权、目录隔离、项目迁移、正式写入、执行和阶段检查 |
 | `codex-reader.test.mjs` | 10 | 只读项目、历史交接、结果比较与论文索引 |
 | `codex-work.test.mjs` | 5 | 项目连接、跨会话记录、分组指标与原目录保护 |
 | `publications.test.mjs` | 3 | 会议和期刊查询、不同版本的标识与网络限制 |
@@ -1980,13 +1979,13 @@ projects:
 |---|---|---|
 | `src/index.ts` | 1,918 | 插件装配：设置解析、技能目录、提示段、命令包装、门禁钩子、permit 钩子、11 条路由、12 个工具 |
 | `src/codex/host.ts` | 186 | 按目录定位项目，复用研究命令和工具 |
-| `src/codex/confirmation.ts` | 130 | Codex 会话内提交、取消和研究者决定 |
+| `src/codex/confirmation.ts` | 139 | Codex 会话内提交、取消和研究者决定 |
 | `src/codex/ros.ts` | 17 | 启动会话工具或只读查询 |
 | `src/codex/reader.ts` | 536 | 读取项目、实验与文献 |
 | `src/codex/scope.ts` | 14 | 区分科研目录与插件目录 |
 | `src/codex/pair.ts` | 156 | 按共同条件比较实验结果 |
 | `src/codex/papers.ts` | 15 | 检索发表记录 |
-| `src/state.ts` | 507 | 只读投影 `collectState`，界面与工具共用 |
+| `src/state.ts` | 508 | 只读投影 `collectState`，界面与工具共用 |
 | `src/adoption.ts` | 1,002 | 骨架、接管、`other/` 清单与上限、接管检查 |
 | `src/registry.ts` | 460 | 工作区项目注册表，含旧路径迁移、删除与搬迁语义 |
 | `src/skills/registry.ts` | 431 | 技能清单加载与校验，注册为 DSH 的 skill provider |
@@ -1995,7 +1994,7 @@ projects:
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `src/commands/index.ts` | 1,916 | 16 条命令（`/ros-project` 六个 verb）、指令文本、doctor 迁移、ruling 转录 |
+| `src/commands/index.ts` | 1,914 | 16 条命令（`/ros-project` 六个 verb）、指令文本、doctor 迁移、ruling 转录 |
 | `src/policy/active.ts` | 132 | permit 表与生命周期 |
 | `src/policy/gate.ts` | 455 | `tools/pre-execute` 判定：文件、shell、工作区元数据 |
 
@@ -2003,14 +2002,14 @@ projects:
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `src/kernel/audit.ts` | 2,578 | 跨文件审计规则（`makeIssue` 计 108 条不同 code） |
-| `src/kernel/schemas.ts` | 1,192 | 19 份合同文件的校验 |
-| `src/kernel/stage.ts` | 925 | 三段阶段机、门禁、推进与回退、下一步 |
-| `src/kernel/records.ts` | 516 | 三本账与对照卡的读写 |
+| `src/kernel/audit.ts` | 2,615 | 跨文件审计规则（`makeIssue` 计 108 条不同 code） |
+| `src/kernel/schemas.ts` | 1,199 | 19 份合同文件的校验 |
+| `src/kernel/stage.ts` | 909 | 三段阶段机、门禁、推进与回退、下一步 |
+| `src/kernel/records.ts` | 529 | 三本账与对照卡的读写 |
 | `src/kernel/cards.ts` | 681 | 写作卡加载、形状核对、写后回执 |
 | `src/kernel/venue.ts` | 78 | 读 `paper/venue.yaml` 的篇幅约束 |
 | `src/kernel/digest.ts` | 623 | 把合同文件解析成界面字段 |
-| `src/kernel/context.ts` | 285 | 技能开工简报，含交接摘要与行预算 |
+| `src/kernel/context.ts` | 286 | 技能开工简报，含交接摘要与行预算 |
 | `src/kernel/handoff.ts` | 198 | 读写会话交接、数它落后了多少、渲染简报四行 |
 | `src/kernel/identity.ts` | 235 | 改名：重写 `project.yaml` 与各文件的 `project:` 字段，只报正文里的旧名 |
 | `src/kernel/retire.ts` | 385 | 清退：校验、写教训、标冻结、删产物 |
@@ -2019,9 +2018,9 @@ projects:
 | `src/kernel/lexicon.ts` | 349 | 词表三层与术语检查 |
 | `src/kernel/write.ts` | 553 | 受控写入：白名单、前置、schema、原话保护、记账 |
 | `src/kernel/bibtex.ts` | 263 | 宽容的 BibTeX 读取 |
-| `src/kernel/run-exec.ts` | 216 | 起子进程、写机器段 |
+| `src/kernel/run-exec.ts` | 244 | 起子进程、写机器段 |
 | `src/kernel/surface.ts` | 208 | 受控面与内核自有面的唯一清单 |
-| `src/kernel/run.ts` | 99 | 运行清单核对 |
+| `src/kernel/run.ts` | 113 | 运行清单核对 |
 | `src/kernel/figure.ts` | 127 | 图的写通道 |
 | `src/kernel/latex.ts` | 140 | 编译 `paper/main.tex` |
 | `src/kernel/paper-id.ts` | 17 | 论文标识与版本 |
@@ -2068,8 +2067,8 @@ projects:
 |---|---|---|
 | `scripts/codex-assets.mjs` | 6 | 为 Codex 同步写作卡、词表和参考文档 |
 | `scripts/voice-calibrate.mjs` | 98 | 文风校准 |
-| `scripts/skill-eval.mjs` | 969 | 57 条技能 eval 与对抗用例 |
-| `scripts/acceptance-v5.mjs` | 340 | 写通道与命令的 10 步验收 |
+| `scripts/skill-eval.mjs` | 970 | 57 条技能 eval 与对抗用例 |
+| `scripts/acceptance-v5.mjs` | 342 | 写通道与命令的 10 步验收 |
 | `scripts/acceptance-iris.mjs` | 201 | 三段推进回退的 9 步验收 |
 | `scripts/demo-projects.mjs` | 153 | 从 fixture 物化三个演示项目 |
 | `scripts/grade-run.mjs` | 185 | 按立题评分标准给一次运行打分 |
@@ -2088,17 +2087,17 @@ projects:
 | 文件 | 条数 | 覆盖 |
 |---|---|---|
 | `test/client-cards.test.mjs` | 118 | 工作台卡片 |
-| `test/codex-host.test.mjs` | 275 | 会话确认与正式操作 |
+| `test/codex-host.test.mjs` | 292 | 会话确认与正式操作 |
 | `test/codex-reader.test.mjs` | 241 | 项目只读查询 |
 | `test/codex-work.test.mjs` | 204 | 讨论、交接与项目连接 |
 | `test/contract-join.test.mjs` | 85 | 合同关联 |
 | `test/permission-model.test.mjs` | 90 | 权限模型 |
 | `test/plan-amend.test.mjs` | 153 | 方案修订 |
 | `test/publications.test.mjs` | 57 | 发表记录检索 |
-| `test/audit.test.mjs` | 1,471 | 审计规则 |
-| `test/constraints.test.mjs` | 1,155 | schema 与供给约束 |
-| `test/tools.test.mjs` | 2,422 | 工具与命令 |
-| `test/kernel.test.mjs` | 728 | 门禁、回退、清退、stalled |
+| `test/audit.test.mjs` | 1,541 | 审计规则 |
+| `test/constraints.test.mjs` | 1,157 | schema 与供给约束 |
+| `test/tools.test.mjs` | 2,440 | 工具与命令 |
+| `test/kernel.test.mjs` | 724 | 门禁、回退、清退、stalled |
 | `test/cards.test.mjs` | 381 | 写作卡 |
 | `test/handoff.test.mjs` | 184 | 会话交接 |
 | `test/core.test.mjs` | 371 | 接管、注册表、投影、提示段预算 |

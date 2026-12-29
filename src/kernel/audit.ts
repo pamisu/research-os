@@ -21,13 +21,13 @@ import type { Stage } from './stage.js'
 import { basedOnPlan, normalizeStage } from './stage.js'
 import { ownerStage, stageOrder } from './capability.js'
 import type { ComparisonSet, LessonLedger, PlanState, RulingLedger } from './records.js'
-import { LESSONS_PATH, LEGACY_REJECTIONS_PATH } from './records.js'
+import { isActiveRuling, permitsSeeds, LESSONS_PATH, LEGACY_REJECTIONS_PATH } from './records.js'
 import { canonicalYamlHash, isInside, sha256Text } from './hash.js'
 import { expandPattern } from './glob.js'
 import type { BibRead } from './bibtex.js'
 import { paperKey, samePaper } from './paper-id.js'
 import { bibRefIndex, extractCiteKeys, parseBib, resolveCiteRef } from './bibtex.js'
-import { verifyRun } from './run.js'
+import { reportedSeeds, verifyRun } from './run.js'
 import { readEvents } from './ledger.js'
 import { splitFrontmatter, validateText } from './schemas.js'
 import { checkAgainstCard, docSections, loadCards, measure, normalizeHeading } from './cards.js'
@@ -985,14 +985,14 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
         let maxSeeds = 0
         for (const experimentId of supporting) {
           const run = await readYaml(root, `experiments/${experimentId}/run.yaml`)
-          const seeds = asArray(run?.seeds).length
+          const seeds = reportedSeeds(run).length
           maxSeeds = Math.max(maxSeeds, seeds)
         }
         if (maxSeeds <= 1) {
           warnings.push(makeIssue(
             'claim.generality.unsupported',
             'warning',
-            `claim ${id} 用了"稳定/通用"一类措辞，但支撑它的实验只有一个 seed（${supporting.join('、')}）`,
+            `claim ${id} 用了"稳定/通用"一类措辞，但支撑它的实验没有记录多个不同的 seed（${supporting.join('、')}）`,
             ['claims/claims.yaml', ...supporting.map((experimentId) => `experiments/${experimentId}/run.yaml`)],
             `claim:${id}`,
             '把措辞收窄到单 seed 范围，或补第二个 seed 再声称稳定性。',
@@ -1038,12 +1038,22 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
       if (results !== null) {
         const metrics = isRecord(results.metrics) ? results.metrics : {}
         const denominators = isRecord(results.denominators) ? results.denominators : {}
-        // A shared population denominator (calls/tasks/n) covers every metric on
-        // that same population; requiring one key per metric rejected an honest
-        // record. Either convention answers "over how many trials".
+        const prereg = await readYaml(root, `experiments/${id}/prereg.yaml`)
+        const kind = prereg?.experiment_type
+        const definitions = isRecord(results.metric_definitions) ? results.metric_definitions : {}
+        const positive = (n: unknown) => (typeof n === 'number' || typeof n === 'string') && Number.isFinite(Number(n)) && Number(n) > 0
         const population = ['total', 'n', 'calls', 'samples', 'tasks', 'population']
-          .some((key) => denominators[key] !== undefined)
-        const missing = population ? [] : Object.keys(metrics).filter((key) => denominators[key] === undefined)
+          .some(key => positive(denominators[key]))
+        const keys = Object.entries(metrics).flatMap(([name, value]) =>
+          isRecord(value) && Object.keys(value).length ? Object.keys(value).map(metric => name + '.' + metric) : [name])
+        const missing = keys.filter(key => {
+          const definition = definitions[key]
+          if (!isRecord(definition)) return !population && !positive(denominators[key])
+          if (definition.kind === 'count' || definition.kind === 'duration') return false
+          const ref = definition.denominator
+          return typeof ref !== 'string' || !ref.startsWith('denominators.') ||
+            !positive(denominators[ref.slice('denominators.'.length)])
+        })
         if (missing.length > 0) {
           warnings.push(makeIssue(
             'results.denominator.missing',
@@ -1054,15 +1064,25 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
             '在 results.json 加 denominators（每个 metric 的 n/测试样本数）；分母决定结论能走多远',
           ))
         }
-        const twinned = Object.keys(metrics).filter((key) => key.startsWith('baseline_') && metrics[key.slice('baseline_'.length)] !== undefined)
-        if (twinned.length === 0 && results.negative !== true) {
+        const twinned = Object.keys(metrics).filter((key) => key.startsWith('baseline_') && Number.isFinite(metrics[key]) && Number.isFinite(metrics[key.slice('baseline_'.length)]))
+        const paired = asArray(results.comparisons).filter(isRecord).some(pair => {
+          const { method, baseline, metric } = pair
+          if (typeof method !== 'string' || typeof baseline !== 'string' || method === baseline ||
+              typeof metric !== 'string') return false
+          const a = metrics[method]
+          const b = metrics[baseline]
+          return isRecord(a) && isRecord(b) && Number.isFinite(a[metric]) && Number.isFinite(b[metric])
+        })
+        const needsBaseline = kind !== 'collection' && kind !== 'feasibility' &&
+          (results.negative !== true || kind === 'comparison' || kind === 'ablation')
+        if (!twinned.length && !paired && needsBaseline) {
           warnings.push(makeIssue(
             'results.baseline.missing',
             'warning',
-            `实验 ${id} 的 metrics 没有成对基线（baseline_<指标>），工作台无法画「我们 vs 基线」`,
+            `实验 ${id} 缺少可核对的成对基线`,
             [`experiments/${id}/results.json`],
             `results:${id}`,
-            '在 results.json 里同时写指标与其基线，例如 asr 与 baseline_asr；没有基线就没有增量',
+            '请提供成对指标，或用 comparisons 指明方法、基线和共同指标。',
           ))
         }
       }
@@ -1143,18 +1163,29 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
           '把 results.json 加进 run.yaml 的 outputs 并写真实 sha256；或重新执行脚本，让脚本产出结果。',
         ))
       }
-      const seedCount = asArray(runDoc?.seeds).length
-      if (runDoc !== null && seedCount !== 1) {
+      const tracked = runOutputs.includes(`experiments/${id}/results.json`) && results?.experiment === id
+      const seeds = new Set([...reportedSeeds(runDoc), ...reportedSeeds(tracked ? results : null)])
+      const seedCount = seeds.size
+      if (runDoc && !seedCount) {
+        warnings.push(makeIssue(
+          'run.seeds.unknown',
+          'warning',
+          `实验 ${id} ${runDoc.exit_code === 0 ? '未记录实际种子' : '缺少实际种子记录，无法从退出码判断是否派发'}`,
+          [`experiments/${id}/run.yaml`],
+          `seeds:${id}`,
+          '请核对执行回执。预注册只说明计划用量，不能据此补写实际种子。',
+        ))
+      }
+      if (runDoc && seedCount > 1) {
         const permit = typeof runDoc.seed_permit === 'string' ? runDoc.seed_permit.trim() : ''
-        const permitted = permit !== '' && input.rulings.rulings.some((ruling) => ruling.id === permit)
-        if (!permitted) {
+        if (!permitsSeeds(input.rulings, permit, id, seedCount)) {
           errors.push(makeIssue(
             'run.seeds.unauthorized',
             'error',
             `实验 ${id} 用了 ${String(seedCount)} 个种子，但 run.yaml 里没有可追溯的 seed_permit（裁决 id）`,
             [`experiments/${id}/run.yaml`, 'rulings/rulings.yaml'],
             `seeds:${id}`,
-            `默认单 seed。要多种子，先让人在裁决账记一条允许这个预算的裁决，再在 run.yaml 写 seed_permit: R-00x${permit === '' ? '' : `（现在是 ${permit}，裁决账里没有）`}。`,
+            `默认单 seed。要多种子，请研究者确认预算并记录「允许实验 ${id} 使用至多 ${seedCount} 个种子」，在新实验的预注册中写 seed_permit: R-00x${permit === '' ? '' : `（现在是 ${permit}，未找到匹配实验和预算的有效裁决）`}。`,
           ))
         }
       }
@@ -1805,7 +1836,7 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
   // A schema checks that the fields exist; it cannot tell a paragraph from a
   // placeholder. Two cheap proxies: a length floor per contract document, and
   // the words that mean "I will write this later".
-  const PLACEHOLDER = /\bTODO\b|\bTBD\b|\bFIXME\b|\bXXX\b|待补|待填|待补全|稍后补|占位符|placeholder|lorem ipsum/i
+  const PLACEHOLDER = /\bTODO\b|\bTBD\b|\bFIXME\b|\bXXX\b|(?:^|[：:\[【<])\s*(?:待补全?|待填|稍后补|占位符|placeholder)(?=\s|$|[。\]】>])|lorem ipsum/im
   // Frontmatter-carried documents are measured whole: the plan's thresholds and
   // the survey's baselines are the substance, not padding around it. Only the
   // LaTeX paper is measured by body, where markup is noise.
@@ -1815,7 +1846,13 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
     ['literature/novelty.md', 700],
     ['paper/main.tex', 600],
   ]
-  for (const id of experimentIds) floors.push([`experiments/${id}/verdict.md`, 500])
+  const historicalVerdicts = new Set<string>()
+  for (const id of experimentIds) {
+    const file = `experiments/${id}/verdict.md`
+    const version = await basedOnPlan(root, file)
+    if (version !== null && input.plan.version !== null && version < input.plan.version) historicalVerdicts.add(file)
+    else floors.push([file, 500])
+  }
   for (const round of reviewRounds) {
     floors.push([`reviews/${round}/review.md`, 700])
     floors.push([`reviews/${round}/comments.md`, 200])
@@ -2275,7 +2312,7 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
   // them the ledger is a diary: readable, never consulted.
   const revived = new Set(
     input.rulings.rulings
-      .filter((ruling) => ruling.dropped === undefined)
+      .filter((ruling) => isActiveRuling(ruling))
       .flatMap((ruling) => ruling.revives)
       .map((id) => id.toLowerCase()),
   )
@@ -2336,7 +2373,7 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
   for (const ruling of input.rulings.rulings) {
     const requirement = `ruling:${ruling.id}`
     // A retired rule keeps its place in the ledger and loses its obligations.
-    if (ruling.dropped !== undefined) continue
+    if (!isActiveRuling(ruling)) continue
     if (ruling.checkKind === 'missing') {
       report(makeIssue(
         'ruling.check.missing',
@@ -2385,11 +2422,11 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
     if (group === '' || group === 'ruling' || group === 'lesson' || group === 'style') continue
     checkGroups.add(group)
   }
-  const liveRulings = input.rulings.rulings.filter((ruling) => ruling.dropped === undefined)
+  const liveRulings = input.rulings.rulings.filter((ruling) => isActiveRuling(ruling))
   const ruleRefs = liveRulings.map((ruling) => ruling.checkRef).filter((ref) => ref !== '')
   const droppedGroups = new Set(
     input.rulings.rulings
-      .filter((ruling) => ruling.dropped !== undefined)
+      .filter((ruling) => !isActiveRuling(ruling))
       .map((ruling) => ruling.checkRef.split(/[.:]/)[0] ?? '')
       .filter((group) => group !== ''),
   )
@@ -2523,7 +2560,7 @@ export async function auditProject(root: string, input: AuditInput): Promise<Aud
     const files = new Set<string>()
     for (const pattern of STYLE_PATTERNS) {
       for (const file of await filesForCard(root, pattern)) {
-        if (file === 'other/assets/voice-examples.md') continue
+        if (file === 'other/assets/voice-examples.md' || historicalVerdicts.has(file)) continue
         if (isProsePath(file)) files.add(file)
       }
     }

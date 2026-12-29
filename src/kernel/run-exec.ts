@@ -7,17 +7,17 @@
  * cannot know: when it started, how long it took, what it exited with, which
  * inputs went in and which files came out, with their digests.
  *
- * The note the human writes (`failures`, `seeds`, `cost.api_calls`) survives a
- * re-run; the machine section is replaced by the next run.
+ * Only fresh execution reports can supply seeds for this invocation.
  */
 import { spawn } from 'node:child_process'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { dump, load } from 'js-yaml'
 import { fileSha256 } from './hash.js'
+import { permitsSeeds, readRulings } from './records.js'
 import { freezePrereg } from './write.js'
 import { appendEvent } from './ledger.js'
-import { RUN_PATH } from './run.js'
+import { reportedSeeds, RUN_PATH } from './run.js'
 import { bumpRevision } from './state-cache.js'
 
 /** How much of a command's output is kept in the reply. The manifest keeps none. */
@@ -95,8 +95,19 @@ export async function executeRun(root: string, input: ExecuteRunInput): Promise<
   const hasPrereg = (await stat(resolve(root, `${dir}/prereg.yaml`)).catch(() => null)) !== null
   if (!hasPrereg) throw new RunError(`先写 ${dir}/prereg.yaml：预注册是承诺，跑之前要有`, 409)
 
+  const prereg: unknown = load(await readFile(resolve(root, dir, 'prereg.yaml'), 'utf8'))
+  if (!isRecord(prereg)) throw new RunError('预注册格式无效，未启动实验。')
+  const planned = prereg.seeds === undefined ? 1 : prereg.seeds
+  if (typeof planned !== 'number' || !Number.isSafeInteger(planned) || planned < 1) {
+    throw new RunError('预注册 seeds 必须是正整数，未启动实验。')
+  }
+  if (planned > 1 && !permitsSeeds(await readRulings(root), prereg.seed_permit, experiment, planned)) {
+    throw new RunError(`实验 ${experiment} 计划使用 ${planned} 个种子，预注册缺少匹配的有效 seed_permit，未启动实验。`, 409)
+  }
   await freezePrereg(root, experiment)
   const inputs = await hashRows(root, dir, INPUT_CANDIDATES)
+  const path = RUN_PATH(experiment)
+  const previousStamp = await outputStamp(resolve(root, path))
   const prior = await Promise.all(OUTPUT_CANDIDATES.map(name => outputStamp(resolve(root,dir,name))))
   const timeoutSeconds = Math.min(Math.max(input.timeoutSeconds ?? 3600, 1), 24 * 3600)
   const startedAt = new Date()
@@ -127,7 +138,6 @@ export async function executeRun(root: string, input: ExecuteRunInput): Promise<
   const updated = OUTPUT_CANDIDATES.filter((_,i) => after[i] !== null && prior[i] !== after[i])
   const outputs = await hashRows(root, dir, updated)
 
-  const path = RUN_PATH(experiment)
   const previous = await readFile(resolve(root, path), 'utf8').catch(() => null)
   let previousDoc: Record<string, unknown> = {}
   if (previous !== null) {
@@ -138,9 +148,26 @@ export async function executeRun(root: string, input: ExecuteRunInput): Promise<
       // A broken manifest is replaced by this run's facts; the audit said so already.
     }
   }
+  if (previousStamp === await outputStamp(resolve(root, path))) {
+    delete previousDoc.seed
+    delete previousDoc.seeds
+    delete previousDoc.seed_permit
+    delete previousDoc.trial
+  }
+  if (updated.includes('results.json')) {
+    const raw = await readFile(resolve(root, dir, 'results.json'), 'utf8')
+    let result: unknown
+    try { result = JSON.parse(raw) } catch { /* audit reports invalid output */ }
+    if (isRecord(result) && result.experiment === experiment) {
+      const seeds = reportedSeeds(result)
+      if (seeds.length && previousDoc.seeds === undefined) previousDoc.seeds = seeds
+      if (typeof result.seed_permit === 'string') previousDoc.seed_permit = result.seed_permit
+    }
+  }
   const previousCost = isRecord(previousDoc.cost) ? previousDoc.cost : {}
   const machine = {
     written_by: 'research_run',
+    planned_seeds: planned,
     ran_at: startedAt.toISOString(),
     wall_seconds: wallSeconds,
     timeout_seconds: timeoutSeconds,
@@ -154,6 +181,7 @@ export async function executeRun(root: string, input: ExecuteRunInput): Promise<
   }
   const record: Record<string, unknown> = {
     ...previousDoc,
+    ...(planned > 1 ? { seed_permit: prereg.seed_permit } : {}),
     version: 1,
     experiment,
     command,

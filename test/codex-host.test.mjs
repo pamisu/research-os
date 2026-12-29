@@ -146,6 +146,17 @@ async function connect(t,home,capabilities) {
   return {request,receive,send,plugin}
 }
 
+test('legacy form capability omits mode and reports decline without assuming user intent',async t=>{
+  const {root,ws}=await fixture(t,'frame-ready')
+  const {request,send,receive}=await connect(t,ws,{elicitation:{}})
+  request(2,'tools/call',{name:'research_decide',arguments:{directory:root}})
+  const prompt=await receive()
+  assert.equal(prompt.params.mode,undefined)
+  send({id:prompt.id,result:{action:'decline'}})
+  assert.match((await receive()).result.content[0].text,/decline.*legacy.*耗时.*未修改项目/)
+  assert.equal(load(read(root,'project.yaml')).stage,'frame')
+})
+
 test('Codex asks only for human decisions and ignores stale or invalid replies', {timeout:30000}, async t=>{
   const {root,ws}=await fixture(t,'frame-ready')
   const {request,send,receive}=await connect(t,ws,{elicitation:{form:{}}})
@@ -183,6 +194,12 @@ test('Codex asks only for human decisions and ignores stale or invalid replies',
     assert.match(result.content[0].text,why)
     assert.doesNotMatch(result.content[0].text,/private details|已取消/)
   }
+  const first = load(read(root,'rulings/rulings.yaml')).rulings.at(-1)
+  assert.equal(first.dropped,undefined)
+  decide(10)
+  accept((await receive()).id,{choice:'撤回裁决',ruling_id:first.id,note:'本次限制已经结束'})
+  assert.match((await receive()).result.content[0].text,/撤回/)
+  assert.equal(load(read(root,'rulings/rulings.yaml')).rulings.at(-1).dropped.reason,'本次限制已经结束')
   submit(8)
   send({method:'notifications/cancelled',params:{requestId:8}})
   assert.match((await receive()).result.content[0].text,/中止请求/)

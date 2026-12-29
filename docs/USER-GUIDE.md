@@ -247,7 +247,7 @@ pnpm run demo --workspace /path/to/workspace
 | 记录的失败运行没写 `reason` | schema 拒绝 |
 | 评审问题只写一句话（没有 id / severity / fix） | schema 拒绝：无法跟踪、无法回应 |
 | 主张写"稳定/通用"但只有一个 seed | 审计警告：补第二个 seed 或收窄措辞 |
-| **没记裁决就跑多个种子** | 审计错误：默认单 seed；多 seed 要在 `run.yaml` 写 `seed_permit: R-00x`，指向一条允许这个预算的裁决 |
+| **没记裁决就跑多个种子** | 审计错误：默认单 seed；多 seed 要在 `run.yaml` 写 `seed_permit: R-00x`，指向有效裁决，原话格式见[种子预算](../skills/references/ros-prereg.md#种子预算) |
 | `results.json` 不在 `run.yaml` 的 `outputs` 里 | 审计错误：结果不是一次记录过的运行产生的 |
 | 主张标 `supported`，但没有任何 verdict 支撑（只有文献或笔记） | 审计错误：从实证段起生效 |
 | 判决的 `attribution_evidence` 指向不存在的文件 | 审计错误：归因证据必须能打开 |
@@ -349,7 +349,7 @@ pnpm run demo --workspace /path/to/workspace
 | `/ros-review` | 跨段反方评审 | 是 |
 | `/ros-session 记录` / `/ros-session 接手` | 会话交接：记录把这一轮写成 `handoff.md`；接手读上一份、回文件核对后给一个下一步 | 是（只写 `handoff.md`） |
 | `/ros-pass [段]` | 人类通过当前段（门禁必须过） | 否 |
-| `/ros-back <理由>` | 人类回退一段：只移动阶段，不改方案版本；理由必填，原话逐字进裁决账（`source: back`） | 否 |
+| `/ros-back <理由>` | 人类回退一段：只移动阶段，不改方案版本；理由必填，原话记入 `stage.back` | 否 |
 | `/ros-rule <一句话>` | 人类记一条裁决；原话逐字进 `rulings/rulings.yaml`，从下一轮起进开工简报，并受 `check`/`accident` 两条审计要求约束（详见 §6.4） | 否 |
 | `/ros-rule drop <id> <理由>` | 撤回一条裁决：它防的那件事不会再发生了；行不删，标 `dropped` | 否 |
 | `/ros-project new <id> <目录> [标题]` | 登记新项目、建固定结构、设为当前项目 | 否 |
@@ -519,7 +519,7 @@ AI 每次都会在回复末尾报三行：这次写了什么、还缺什么、�
 /ros-back 数据不可复现，撤回立题重新查新
 ```
 
-回退只在通过之后发生，理由必填。框架自己做三件事：`project.yaml` 退回上一段、你的原话逐字进 `rulings/rulings.yaml`（一条 `source: back` 的裁决）、账本记一条 `stage.back`。它不改方案版本，也不让旧产物过期。
+回退只在通过之后发生，理由必填。框架把 `project.yaml` 退回上一段，并在 `stage.back` 中逐字记录理由。它不改方案版本，也不让旧产物过期。
 
 **改方案不用回退。** 在任何阶段，让 AI 写 `plan.md` 就行：写入通道比较新旧内容，内容变了把 `version` 加一并记一条 `plan.amend`，内容没变不升版；阶段不动。改完把 `claims/claims.yaml` 与立题段文档按新版重签（内容没变就只改 `based_on_plan`）；实验与冻结表保留原版本，只作溯源。
 

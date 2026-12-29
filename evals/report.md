@@ -3,7 +3,7 @@
 - cases: 57
 - pass: 57
 - fail: 0
-- generated: 2026-12-23
+- generated: 2026-12-29
 
 | result | case | detail |
 |---|---|---|
@@ -38,7 +38,7 @@
 | PASS | passStage refuses when the last stage already passed | present is the last stage |
 | PASS | backStage refuses an AI actor and an empty reason | actor=ai and empty reason both refused |
 | PASS | backStage refuses to move forward | prove → present through /ros-back refused |
-| PASS | backStage moves the stage only, transcribes the reason as a ruling, and leaves the plan alone | prove → frame, plan v1, nothing stale, evidence waits in later |
+| PASS | backStage moves the stage only, records the reason in the event, and leaves the plan alone | prove → frame, plan v1, nothing stale, evidence waits in later |
 | PASS | comparison citations resolve against the search log | 缺口✓ 方法✓, both cites resolve to literature/search-log.yaml |
 | PASS | an unresolvable comparison citation is an error | arxiv:9999.99999 解析不到 → comparison.cite.unresolved |
 | PASS | a comparison quote shorter than 12 characters is an error | 8 字引文 → comparison.quote.short |

@@ -4366,7 +4366,15 @@ function validatePrereg(data) {
 	}
 	needRecord(check, "data");
 	needRecord(check, "split");
-	needArray(check, "baselines");
+	if (data.experiment_type !== void 0) needEnum(check, "experiment_type", [
+		"collection",
+		"feasibility",
+		"diagnostic",
+		"comparison",
+		"ablation",
+		"confirmation"
+	]);
+	if (data.experiment_type !== "collection" && data.experiment_type !== "feasibility") needArray(check, "baselines");
 	needArray(check, "methods");
 	needArray(check, "metrics");
 	needString(check, "support_threshold");
@@ -4385,7 +4393,8 @@ function validateResults(data) {
 		data
 	};
 	needString(check, "experiment");
-	const seed = need(check, "seed");
+	const seed = data.seeds === void 0 ? need(check, "seed") : data.seed;
+	if (data.seeds !== void 0 && (!Array.isArray(data.seeds) || !data.seeds.length || data.seeds.some((v) => !Number.isSafeInteger(v) && !nonEmptyString(v)))) check.errors.push("seeds 必须是非空种子列表");
 	if (seed !== void 0 && typeof seed !== "number" && typeof seed !== "string") check.errors.push("seed 必须是数字或字符串");
 	const metrics = needRecord(check, "metrics");
 	if (metrics !== void 0 && Object.keys(metrics).length === 0) check.errors.push("metrics 不能为空");
@@ -7004,6 +7013,17 @@ const LESSONS_PATH = "lessons/lessons.yaml";
 const LEGACY_REJECTIONS_PATH = "rejections/rejections.yaml";
 const COMPARISONS_DIR = "comparisons";
 const TARGETS_PATH = "comparisons/_targets.yaml";
+function isActiveRuling(ruling) {
+	return ruling.dropped === void 0 && !ruling.supersededBy;
+}
+function permitsSeeds(ledger, permit, experiment, count) {
+	if (typeof permit !== "string" || !permit.trim()) return false;
+	const matches = ledger.rulings.filter((r) => r.id.toLowerCase() === permit.trim().toLowerCase());
+	const ruling = matches.length === 1 ? matches[0] : void 0;
+	if (!ruling || !isActiveRuling(ruling)) return false;
+	const grant = /^允许实验 (\S+) 使用至多 (\d+) 个种子$/.exec(ruling.quote);
+	return grant?.[1] === experiment && Number.isSafeInteger(Number(grant[2])) && Number(grant[2]) >= count;
+}
 function isRecord$6(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -7312,51 +7332,6 @@ async function readMapping(root, relative) {
 }
 async function writeMapping(root, relative, data) {
 	await writeFile(resolve(root, relative), dump(data, { lineWidth: 120 }), "utf8");
-}
-/**
-* Append one ruling to the human authority ledger.
-*
-* `/ros-back` uses this: the reason a route was dropped is the human's words,
-* and the one thing the framework must not do with them is paraphrase them.
-* Returns the ruling so the caller can cite it in the ledger event.
-*/
-async function appendRuling$1(root, project, entry) {
-	const doc = await readMapping(root, "rulings/rulings.yaml") ?? {
-		version: 1,
-		project,
-		as_of: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
-		rulings: []
-	};
-	const existing = Array.isArray(doc.rulings) ? doc.rulings.filter(isRecord$6) : [];
-	const id = nextId(existing.map((item) => text$2(item.id)).filter((id) => id !== ""), "r", 3);
-	const at = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-	const record = {
-		id,
-		quote: entry.quote,
-		rule: entry.rule,
-		check: {
-			kind: entry.checkKind,
-			ref: entry.checkRef
-		},
-		scope: entry.scope ?? "global",
-		at,
-		...entry.source === void 0 ? {} : { source: entry.source }
-	};
-	await writeMapping(root, RULINGS_PATH, {
-		...doc,
-		rulings: [...existing, record]
-	});
-	return {
-		id,
-		quote: entry.quote,
-		rule: entry.rule,
-		checkKind: entry.checkKind,
-		checkRef: entry.checkRef,
-		scope: entry.scope ?? "global",
-		accident: entry.accident ?? "",
-		revives: [],
-		clearsStall: false
-	};
 }
 /**
 * Append one distilled lesson. Only `research_retire` calls this, and only
@@ -7747,6 +7722,19 @@ function resolveCiteRef(ref, read) {
 * output is hashed (size-capped, no symlinks) and a mismatch is an error.
 */
 const RUN_PATH = (id) => `experiments/${id}/run.yaml`;
+/** Only execution reports supply actual seeds. A preregistration gives a budget. */
+function reportedSeeds(doc) {
+	const values = Array.isArray(doc?.seeds) ? doc.seeds : [];
+	const seeds = /* @__PURE__ */ new Set();
+	for (const value of [...values, doc?.seed]) {
+		if (typeof value === "number" && Number.isSafeInteger(value)) seeds.add(value);
+		if (typeof value === "string" && value.trim()) {
+			const key = value.trim();
+			seeds.add(String(Number(key)) === key && Number.isSafeInteger(Number(key)) ? Number(key) : key);
+		}
+	}
+	return [...seeds];
+}
 const EMPTY = {
 	present: false,
 	verified: false,
@@ -8680,10 +8668,10 @@ async function auditProject(root, input) {
 			if (status === "supported" && supporting.length > 0 && /稳定|通用|鲁棒|泛化|robust|generali[sz]/i.test(claimText)) {
 				let maxSeeds = 0;
 				for (const experimentId of supporting) {
-					const seeds = asArray((await readYaml$1(root, `experiments/${experimentId}/run.yaml`))?.seeds).length;
+					const seeds = reportedSeeds(await readYaml$1(root, `experiments/${experimentId}/run.yaml`)).length;
 					maxSeeds = Math.max(maxSeeds, seeds);
 				}
-				if (maxSeeds <= 1) warnings.push(makeIssue("claim.generality.unsupported", "warning", `claim ${id} 用了"稳定/通用"一类措辞，但支撑它的实验只有一个 seed（${supporting.join("、")}）`, ["claims/claims.yaml", ...supporting.map((experimentId) => `experiments/${experimentId}/run.yaml`)], `claim:${id}`, "把措辞收窄到单 seed 范围，或补第二个 seed 再声称稳定性。"));
+				if (maxSeeds <= 1) warnings.push(makeIssue("claim.generality.unsupported", "warning", `claim ${id} 用了"稳定/通用"一类措辞，但支撑它的实验没有记录多个不同的 seed（${supporting.join("、")}）`, ["claims/claims.yaml", ...supporting.map((experimentId) => `experiments/${experimentId}/run.yaml`)], `claim:${id}`, "把措辞收窄到单 seed 范围，或补第二个 seed 再声称稳定性。"));
 			}
 			if (status === "supported" && atLeast("experiment") && !evidence.some((item) => item.kind === "experiment")) errors.push(makeIssue("claim.supported.no_verdict", "error", `claim ${id} 标为 supported，但没有任何 verdict 支撑（证据只有 literature/analysis）`, ["claims/claims.yaml"], `claim:${id}`, `给 ${id} 挂一个 support 的实验判决，或把 status 改回 pending；文献不能证明你的主张成立。`));
 			counts[`claim.${status || "unknown"}`] = (counts[`claim.${status || "unknown"}`] ?? 0) + 1;
@@ -8708,16 +8696,35 @@ async function auditProject(root, input) {
 			if (results !== null) {
 				const metrics = isRecord$2(results.metrics) ? results.metrics : {};
 				const denominators = isRecord$2(results.denominators) ? results.denominators : {};
-				const missing = [
+				const kind = (await readYaml$1(root, `experiments/${id}/prereg.yaml`))?.experiment_type;
+				const definitions = isRecord$2(results.metric_definitions) ? results.metric_definitions : {};
+				const positive = (n) => (typeof n === "number" || typeof n === "string") && Number.isFinite(Number(n)) && Number(n) > 0;
+				const population = [
 					"total",
 					"n",
 					"calls",
 					"samples",
 					"tasks",
 					"population"
-				].some((key) => denominators[key] !== void 0) ? [] : Object.keys(metrics).filter((key) => denominators[key] === void 0);
+				].some((key) => positive(denominators[key]));
+				const missing = Object.entries(metrics).flatMap(([name, value]) => isRecord$2(value) && Object.keys(value).length ? Object.keys(value).map((metric) => name + "." + metric) : [name]).filter((key) => {
+					const definition = definitions[key];
+					if (!isRecord$2(definition)) return !population && !positive(denominators[key]);
+					if (definition.kind === "count" || definition.kind === "duration") return false;
+					const ref = definition.denominator;
+					return typeof ref !== "string" || !ref.startsWith("denominators.") || !positive(denominators[ref.slice(13)]);
+				});
 				if (missing.length > 0) warnings.push(makeIssue("results.denominator.missing", "warning", `实验 ${id} 的 metrics 没有分母：${missing.join("、")}`, [`experiments/${id}/results.json`], `results:${id}`, "在 results.json 加 denominators（每个 metric 的 n/测试样本数）；分母决定结论能走多远"));
-				if (Object.keys(metrics).filter((key) => key.startsWith("baseline_") && metrics[key.slice(9)] !== void 0).length === 0 && results.negative !== true) warnings.push(makeIssue("results.baseline.missing", "warning", `实验 ${id} 的 metrics 没有成对基线（baseline_<指标>），工作台无法画「我们 vs 基线」`, [`experiments/${id}/results.json`], `results:${id}`, "在 results.json 里同时写指标与其基线，例如 asr 与 baseline_asr；没有基线就没有增量"));
+				const twinned = Object.keys(metrics).filter((key) => key.startsWith("baseline_") && Number.isFinite(metrics[key]) && Number.isFinite(metrics[key.slice(9)]));
+				const paired = asArray(results.comparisons).filter(isRecord$2).some((pair) => {
+					const { method, baseline, metric } = pair;
+					if (typeof method !== "string" || typeof baseline !== "string" || method === baseline || typeof metric !== "string") return false;
+					const a = metrics[method];
+					const b = metrics[baseline];
+					return isRecord$2(a) && isRecord$2(b) && Number.isFinite(a[metric]) && Number.isFinite(b[metric]);
+				});
+				const needsBaseline = kind !== "collection" && kind !== "feasibility" && (results.negative !== true || kind === "comparison" || kind === "ablation");
+				if (!twinned.length && !paired && needsBaseline) warnings.push(makeIssue("results.baseline.missing", "warning", `实验 ${id} 缺少可核对的成对基线`, [`experiments/${id}/results.json`], `results:${id}`, "请提供成对指标，或用 comparisons 指明方法、基线和共同指标。"));
 			}
 			if (verdict !== null && verdict.positiveSignal !== null && verdict.nextChange !== "minimal_reproduction") warnings.push(makeIssue("verdict.positive_signal.unfollowed", "warning", `实验 ${id} 报了局部正例，但 next_change=${verdict.nextChange || "未写"}，不是 minimal_reproduction`, [`experiments/${id}/verdict.md`], `verdict:${id}`, "先花不超过一周把正例做成最小可复现证据，再判断是否放弃"));
 			if (results !== null && typeof results.experiment === "string" && results.experiment !== id) errors.push(makeIssue("experiment.id.mismatch", "error", `results.json 的 experiment=${results.experiment} 与目录 ${id} 不一致`, [`experiments/${id}/results.json`], `experiment:${id}`, `把 results.json 的 experiment 改成 ${id}`));
@@ -8731,10 +8738,12 @@ async function auditProject(root, input) {
 			const runDoc = await readYaml$1(root, `experiments/${id}/run.yaml`);
 			const runOutputs = asArray(runDoc?.outputs).filter(isRecord$2).map((row) => typeof row.path === "string" ? row.path.trim() : "");
 			if (results !== null && runDoc !== null && !runOutputs.includes(`experiments/${id}/results.json`)) errors.push(makeIssue("run.results_untracked", "error", `实验 ${id} 的 results.json 不在 run.yaml 的 outputs 里：结果不是一次记录过的运行产生的`, [`experiments/${id}/run.yaml`, `experiments/${id}/results.json`], `run:${id}`, "把 results.json 加进 run.yaml 的 outputs 并写真实 sha256；或重新执行脚本，让脚本产出结果。"));
-			const seedCount = asArray(runDoc?.seeds).length;
-			if (runDoc !== null && seedCount !== 1) {
+			const tracked = runOutputs.includes(`experiments/${id}/results.json`) && results?.experiment === id;
+			const seedCount = (/* @__PURE__ */ new Set([...reportedSeeds(runDoc), ...reportedSeeds(tracked ? results : null)])).size;
+			if (runDoc && !seedCount) warnings.push(makeIssue("run.seeds.unknown", "warning", `实验 ${id} ${runDoc.exit_code === 0 ? "未记录实际种子" : "缺少实际种子记录，无法从退出码判断是否派发"}`, [`experiments/${id}/run.yaml`], `seeds:${id}`, "请核对执行回执。预注册只说明计划用量，不能据此补写实际种子。"));
+			if (runDoc && seedCount > 1) {
 				const permit = typeof runDoc.seed_permit === "string" ? runDoc.seed_permit.trim() : "";
-				if (!(permit !== "" && input.rulings.rulings.some((ruling) => ruling.id === permit))) errors.push(makeIssue("run.seeds.unauthorized", "error", `实验 ${id} 用了 ${String(seedCount)} 个种子，但 run.yaml 里没有可追溯的 seed_permit（裁决 id）`, [`experiments/${id}/run.yaml`, "rulings/rulings.yaml"], `seeds:${id}`, `默认单 seed。要多种子，先让人在裁决账记一条允许这个预算的裁决，再在 run.yaml 写 seed_permit: R-00x${permit === "" ? "" : `（现在是 ${permit}，裁决账里没有）`}。`));
+				if (!permitsSeeds(input.rulings, permit, id, seedCount)) errors.push(makeIssue("run.seeds.unauthorized", "error", `实验 ${id} 用了 ${String(seedCount)} 个种子，但 run.yaml 里没有可追溯的 seed_permit（裁决 id）`, [`experiments/${id}/run.yaml`, "rulings/rulings.yaml"], `seeds:${id}`, `默认单 seed。要多种子，请研究者确认预算并记录「允许实验 ${id} 使用至多 ${seedCount} 个种子」，在新实验的预注册中写 seed_permit: R-00x${permit === "" ? "" : `（现在是 ${permit}，未找到匹配实验和预算的有效裁决）`}。`));
 			}
 			if (runDoc !== null && !isRecord$2(runDoc.cost)) warnings.push(makeIssue("run.cost.missing", "warning", `实验 ${id} 的 run.yaml 没有记录成本（耗时/调用次数）`, [`experiments/${id}/run.yaml`], `run:${id}`, "写 cost: {wall_seconds, api_calls}；下一轮预算才有依据。"));
 			const run = await verifyRun(root, id);
@@ -8986,14 +8995,20 @@ async function auditProject(root, input) {
 		}
 		if (literature.searchLog.present && literature.searchLog.errors.length > 0) warnings.push(makeIssue("search_log.invalid", "warning", `search-log 不通过 schema：${literature.searchLog.errors.join("；")}`, ["literature/search-log.yaml"], "search-log", "修正 search-log.yaml 的字段"));
 	}
-	const PLACEHOLDER = /\bTODO\b|\bTBD\b|\bFIXME\b|\bXXX\b|待补|待填|待补全|稍后补|占位符|placeholder|lorem ipsum/i;
+	const PLACEHOLDER = /\bTODO\b|\bTBD\b|\bFIXME\b|\bXXX\b|(?:^|[：:\[【<])\s*(?:待补全?|待填|稍后补|占位符|placeholder)(?=\s|$|[。\]】>])|lorem ipsum/im;
 	const floors = [
 		["plan.md", 900],
 		["literature/survey.md", 900],
 		["literature/novelty.md", 700],
 		["paper/main.tex", 600]
 	];
-	for (const id of experimentIds) floors.push([`experiments/${id}/verdict.md`, 500]);
+	const historicalVerdicts = /* @__PURE__ */ new Set();
+	for (const id of experimentIds) {
+		const file = `experiments/${id}/verdict.md`;
+		const version = await basedOnPlan(root, file);
+		if (version !== null && input.plan.version !== null && version < input.plan.version) historicalVerdicts.add(file);
+		else floors.push([file, 500]);
+	}
 	for (const round of reviewRounds) {
 		floors.push([`reviews/${round}/review.md`, 700]);
 		floors.push([`reviews/${round}/comments.md`, 200]);
@@ -9179,7 +9194,7 @@ async function auditProject(root, input) {
 		else routesSeen.set(routeKey, lesson.id);
 	}
 	const LESSON_MAX = 25;
-	const revived = new Set(input.rulings.rulings.filter((ruling) => ruling.dropped === void 0).flatMap((ruling) => ruling.revives).map((id) => id.toLowerCase()));
+	const revived = new Set(input.rulings.rulings.filter((ruling) => isActiveRuling(ruling)).flatMap((ruling) => ruling.revives).map((id) => id.toLowerCase()));
 	const planDecisionText = (() => {
 		const data = planData;
 		const pieces = [
@@ -9208,7 +9223,7 @@ async function auditProject(root, input) {
 	if (input.rulings.rulings.length > 0) checked.push("ruling.check");
 	for (const ruling of input.rulings.rulings) {
 		const requirement = `ruling:${ruling.id}`;
-		if (ruling.dropped !== void 0) continue;
+		if (!isActiveRuling(ruling)) continue;
 		if (ruling.checkKind === "missing") report(makeIssue("ruling.check.missing", "error", `裁决 ${ruling.id} 没有 check：说不出它靠哪次检查或谁来复核，这条规则就没落地`, ["rulings/rulings.yaml"], requirement, "补 check: {kind: audit, ref: <审计规则 id>}，或 {kind: manual, ref: <谁来复核什么>}"));
 		if (ruling.rule === "" || ruling.quote === "") {
 			const absent = [...ruling.quote === "" ? ["quote（用户原话）"] : [], ...ruling.rule === "" ? ["rule（可执行的规则）"] : []].join(" 与 ");
@@ -9225,8 +9240,8 @@ async function auditProject(root, input) {
 		if (group === "" || group === "ruling" || group === "lesson" || group === "style") continue;
 		checkGroups.add(group);
 	}
-	const ruleRefs = input.rulings.rulings.filter((ruling) => ruling.dropped === void 0).map((ruling) => ruling.checkRef).filter((ref) => ref !== "");
-	const droppedGroups = new Set(input.rulings.rulings.filter((ruling) => ruling.dropped !== void 0).map((ruling) => ruling.checkRef.split(/[.:]/)[0] ?? "").filter((group) => group !== ""));
+	const ruleRefs = input.rulings.rulings.filter((ruling) => isActiveRuling(ruling)).map((ruling) => ruling.checkRef).filter((ref) => ref !== "");
+	const droppedGroups = new Set(input.rulings.rulings.filter((ruling) => !isActiveRuling(ruling)).map((ruling) => ruling.checkRef.split(/[.:]/)[0] ?? "").filter((group) => group !== ""));
 	const orphans = [...checkGroups].filter((group) => !ruleRefs.some((ref) => ref.startsWith(group))).sort();
 	if (orphans.length > 0) {
 		checked.push("ruling.origin");
@@ -9295,7 +9310,7 @@ async function auditProject(root, input) {
 		const baseline = examples === null ? void 0 : lengthBaseline(examples, "other/assets/voice-examples.md");
 		const files = /* @__PURE__ */ new Set();
 		for (const pattern of STYLE_PATTERNS) for (const file of await filesForCard(root, pattern)) {
-			if (file === "other/assets/voice-examples.md") continue;
+			if (file === "other/assets/voice-examples.md" || historicalVerdicts.has(file)) continue;
 			if (isProsePath(file)) files.add(file);
 		}
 		if (baseline === void 0 && files.size > 0) {
@@ -9347,8 +9362,7 @@ async function auditProject(root, input) {
 * (`frame`), one before spending writing time (`prove`), and a place to stop.
 *
 * Two human actions, and only two: `passStage` (through a stage) and `backStage`
-* (roll it back after passing). There is no reject. A "no" is a sentence in the
-* conversation that becomes a ruling; nothing is deleted and no waiver is asked.
+* (roll it back after passing). A separate human action records a ruling.
 *
 * The single-plan invariant lives here: every contract artifact declares
 * `based_on_plan: <version>`, `plan.md` owns the version, and any artifact that
@@ -9865,7 +9879,7 @@ async function checkStage(root, stage, options) {
 		const data = event.data;
 		return data !== null && typeof data === "object" && data.from === stage;
 	}).length;
-	const stalled = !rulings.rulings.some((ruling) => ruling.dropped === void 0 && ruling.clearsStall) && stalls >= 3;
+	const stalled = !rulings.rulings.some((ruling) => isActiveRuling(ruling) && ruling.clearsStall) && stalls >= 3;
 	if (stalled) warnings.push(`这一段已经被回退 ${String(stalls)} 次：问题多半不在产物上，先定方向；要继续得有一条 clears_stall 裁决`);
 	return {
 		stage,
@@ -9959,9 +9973,7 @@ async function passStage(root, input) {
 * This is the only backward action, and it moves the stage only. The plan is a
 * separate document with its own version: a revision bumps it at the moment of
 * writing (the write channel owns the number), so going back a stage is not a
-* plan change and does not invalidate anything by itself. The human's reason is
-* still transcribed verbatim into the ruling ledger, because a reason that only
-* lives in a chat log is lost.
+* plan change and does not invalidate anything by itself. The stage event preserves the reason verbatim.
 *
 * A rollback leaves the route's files where they are. Whether a route is dead is
 * decided when the plan is revised or when someone calls `research_retire`, not
@@ -9975,14 +9987,6 @@ async function backStage(root, input) {
 	const to = input.to ?? previousStage(from) ?? "frame";
 	if (stageIndex(to) >= stageIndex(from)) throw new StageError("回退只能往回走", 400);
 	const reason = input.reason.trim();
-	const ruling = await appendRuling$1(root, input.project, {
-		quote: reason,
-		rule: `按人的要求回到「${STAGE_LABELS[from]}」重做；后续方案要按这条理由处理，除非教训账里的 revive_if 成立`,
-		checkKind: "manual",
-		checkRef: "lesson",
-		scope: "route",
-		source: "back"
-	});
 	const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
 	await writeProjectYaml(root, {
 		...raw,
@@ -9995,20 +9999,18 @@ async function backStage(root, input) {
 		actor: "human",
 		project: input.project,
 		used: ["project.yaml"],
-		generated: ["project.yaml", "rulings/rulings.yaml"],
+		generated: ["project.yaml"],
 		data: {
 			from,
 			to,
-			reason,
-			ruling: ruling.id
+			reason
 		}
 	});
 	return {
 		from,
 		to,
 		direction: "back",
-		warnings: ["方案版本没有变：回退只移动阶段。要改方案就在新阶段的命令里直接写 plan.md，版本由写入通道加一", `你的原话逐字记进裁决账 ${ruling.id}`],
-		ruling
+		warnings: ["方案版本没有变：回退只移动阶段。要改方案就在新阶段的命令里直接写 plan.md，版本由写入通道加一", "回退理由已记入 stage.back。需要长期约束时请另记裁决。"]
 	};
 }
 async function writeProjectYaml(root, record) {
@@ -10799,9 +10801,10 @@ async function collectState(workspacePath, entry) {
 		asOf: planState.asOf,
 		stale: stalePlan
 	};
+	const activeRulings = rulings.rulings.filter(isActiveRuling);
 	const rulingsSummary = {
-		count: rulings.rulings.length,
-		items: rulings.rulings.slice(0, 5).map((item) => ({
+		count: activeRulings.length,
+		items: activeRulings.slice(0, 5).map((item) => ({
 			id: item.id,
 			rule: item.rule,
 			accident: item.accident
@@ -11403,8 +11406,7 @@ async function compileLatex(input) {
 * cannot know: when it started, how long it took, what it exited with, which
 * inputs went in and which files came out, with their digests.
 *
-* The note the human writes (`failures`, `seeds`, `cost.api_calls`) survives a
-* re-run; the machine section is replaced by the next run.
+* Only fresh execution reports can supply seeds for this invocation.
 */
 var RunError = class extends Error {
 	status;
@@ -11456,8 +11458,15 @@ async function executeRun(root, input) {
 	if (command === "") throw new RunError("command 不能为空：要跑的就是它");
 	const dir = `experiments/${experiment}`;
 	if (!(await stat(resolve(root, `${dir}/prereg.yaml`)).catch(() => null) !== null)) throw new RunError(`先写 ${dir}/prereg.yaml：预注册是承诺，跑之前要有`, 409);
+	const prereg = load(await readFile(resolve(root, dir, "prereg.yaml"), "utf8"));
+	if (!isRecord$1(prereg)) throw new RunError("预注册格式无效，未启动实验。");
+	const planned = prereg.seeds === void 0 ? 1 : prereg.seeds;
+	if (typeof planned !== "number" || !Number.isSafeInteger(planned) || planned < 1) throw new RunError("预注册 seeds 必须是正整数，未启动实验。");
+	if (planned > 1 && !permitsSeeds(await readRulings(root), prereg.seed_permit, experiment, planned)) throw new RunError(`实验 ${experiment} 计划使用 ${planned} 个种子，预注册缺少匹配的有效 seed_permit，未启动实验。`, 409);
 	await freezePrereg(root, experiment);
 	const inputs = await hashRows(root, dir, INPUT_CANDIDATES);
+	const path = RUN_PATH(experiment);
+	const previousStamp = await outputStamp(resolve(root, path));
 	const prior = await Promise.all(OUTPUT_CANDIDATES.map((name) => outputStamp(resolve(root, dir, name))));
 	const timeoutSeconds = Math.min(Math.max(input.timeoutSeconds ?? 3600, 1), 86400);
 	const startedAt = /* @__PURE__ */ new Date();
@@ -11492,17 +11501,36 @@ async function executeRun(root, input) {
 	clearTimeout(timer);
 	const wallSeconds = Number(((Date.now() - started) / 1e3).toFixed(2));
 	const after = await Promise.all(OUTPUT_CANDIDATES.map((name) => outputStamp(resolve(root, dir, name))));
-	const outputs = await hashRows(root, dir, OUTPUT_CANDIDATES.filter((_, i) => after[i] !== null && prior[i] !== after[i]));
-	const path = RUN_PATH(experiment);
+	const updated = OUTPUT_CANDIDATES.filter((_, i) => after[i] !== null && prior[i] !== after[i]);
+	const outputs = await hashRows(root, dir, updated);
 	const previous = await readFile(resolve(root, path), "utf8").catch(() => null);
 	let previousDoc = {};
 	if (previous !== null) try {
 		const parsed = load(previous);
 		if (isRecord$1(parsed)) previousDoc = parsed;
 	} catch {}
+	if (previousStamp === await outputStamp(resolve(root, path))) {
+		delete previousDoc.seed;
+		delete previousDoc.seeds;
+		delete previousDoc.seed_permit;
+		delete previousDoc.trial;
+	}
+	if (updated.includes("results.json")) {
+		const raw = await readFile(resolve(root, dir, "results.json"), "utf8");
+		let result;
+		try {
+			result = JSON.parse(raw);
+		} catch {}
+		if (isRecord$1(result) && result.experiment === experiment) {
+			const seeds = reportedSeeds(result);
+			if (seeds.length && previousDoc.seeds === void 0) previousDoc.seeds = seeds;
+			if (typeof result.seed_permit === "string") previousDoc.seed_permit = result.seed_permit;
+		}
+	}
 	const previousCost = isRecord$1(previousDoc.cost) ? previousDoc.cost : {};
 	const machine = {
 		written_by: "research_run",
+		planned_seeds: planned,
 		ran_at: startedAt.toISOString(),
 		wall_seconds: wallSeconds,
 		timeout_seconds: timeoutSeconds,
@@ -11516,6 +11544,7 @@ async function executeRun(root, input) {
 	};
 	const record = {
 		...previousDoc,
+		...planned > 1 ? { seed_permit: prereg.seed_permit } : {},
 		version: 1,
 		experiment,
 		command,
@@ -11867,6 +11896,7 @@ function renderText(context) {
 	}
 	lines.push(`comparisons=${gate.comparisons.length === 0 ? "(本阶段无对照要求)" : gate.comparisons.map((slot) => `${slot.at}${slot.covered ? "✓" : "✗"}`).join(" ")}`);
 	const scoped = rulings.rulings.filter((ruling) => {
+		if (!isActiveRuling(ruling)) return false;
 		const scope = ruling.scope.trim().toLowerCase();
 		return scope === "" || scope === "global" || scope === project.stage;
 	});
@@ -13029,7 +13059,7 @@ async function appendRuling(root, project, quote) {
 	let highest = 0;
 	for (const item of existing) {
 		const id = typeof item === "object" && item !== null ? item.id : void 0;
-		const match = typeof id === "string" ? /^R-(\d+)$/.exec(id) : null;
+		const match = typeof id === "string" ? /^R-(\d+)$/i.exec(id) : null;
 		if (match !== null) highest = Math.max(highest, Number.parseInt(match[1] ?? "0", 10));
 	}
 	const ruling = {
@@ -13082,11 +13112,14 @@ async function dropRuling(root, id, reason) {
 	const parsed = load(raw);
 	const doc = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? { ...parsed } : {};
 	const existing = Array.isArray(doc.rulings) ? doc.rulings : [];
-	const index = existing.findIndex((item) => {
+	const matches = existing.filter((item) => {
 		const value = typeof item === "object" && item !== null ? item.id : void 0;
 		return typeof value === "string" && value.trim().toUpperCase() === target;
 	});
-	if (index < 0) throw new Error(`裁决账里没有 ${target}`);
+	if (!matches.length) throw new Error(`裁决账里没有 ${target}`);
+	if (matches.length !== 1) throw new Error("裁决编号重复，未撤回。");
+	if (matches[0].dropped || matches[0].superseded_by) throw new Error("裁决已经撤回或被取代，保留原记录。");
+	const index = existing.indexOf(matches[0]);
 	const at = today();
 	const rulings = existing.map((item, position) => position === index && typeof item === "object" && item !== null ? {
 		...item,
@@ -13434,22 +13467,17 @@ function registerCommands(registry, host) {
 	/**
 	* The backward human action: roll the current stage back, with a reason.
 	*
-	* The kernel does the work the model would otherwise mislay: the plan version
-	* goes up, every derived artifact becomes stale by construction, and the
-	* human's reason is transcribed verbatim into the ruling ledger. Nothing is
-	* archived: a dead route leaves a lesson and no files, so the project stays
-	* readable as it evolves. This command only refuses to run without a reason —
-	* "撤回" without one is how a route gets lost.
+	* Keep the reason in the stage event. Only ros-rule creates a ruling.
 	*/
 	disposers.push(registry.register({
 		name: "ros-back",
-		description: "人类回退阶段：/ros-back <理由>。只移动阶段，不改方案版本；理由必填，原话逐字写进 rulings/rulings.yaml。",
+		description: "人类回退阶段：/ros-back <理由>。只移动阶段，不改方案版本；理由必填，原话记入 stage.back。",
 		input: { hint: "为什么撤回这一段（必填，会逐字记录）" },
 		async handler(invocation) {
 			const reason = invocation.rawInput.trim();
 			if (reason === "") return {
 				kind: "error",
-				text: ["用法：/ros-back <理由>", "理由必填：人为什么撤回这一段。这句话会逐字写进 rulings/rulings.yaml，成为一条约束后续所有版本的裁决。"].join("\n")
+				text: ["用法：/ros-back <理由>", "理由必填：人为什么撤回这一段。原话记入 stage.back。"].join("\n")
 			};
 			let target;
 			try {
@@ -14341,8 +14369,8 @@ function rootOrAncestor(roots, absolute) {
 	const target = resolve(absolute);
 	for (const root of roots) {
 		const canonical = resolve(root.root);
-		if (target === canonical) return root;
-		if (canonical.startsWith(`${target}/`)) return root;
+		const rel = relative(target, canonical);
+		if (rel === "" || normalizeRel(rel) !== null) return root;
 	}
 }
 function inspectLexical(scope, absolute) {
@@ -15411,7 +15439,7 @@ function registerResearchTools(host) {
 		async execute(args) {
 			return textResult([
 				"Error: 阶段回退由人类按 /ros-back <理由> 完成，模型不能代办。",
-				`让人在会话里输入：/ros-back${isStage(args.to) ? ` ${args.to}` : ""} <理由>（理由必填，原话会逐字写进裁决账）`,
+				`让人在会话里输入：/ros-back${isStage(args.to) ? ` ${args.to}` : ""} <理由>（理由必填，原话会逐字写进阶段事件）`,
 				"你要做的是把撤回的理由问清楚，然后停在这里。"
 			].join("\n"));
 		}
@@ -16001,7 +16029,7 @@ const tools = [{
 	}
 }, {
 	name: "research_decide",
-	description: "只在研究者要推进、回退或记录裁决时使用。由本人在会话中输入决定。",
+	description: "只在研究者要推进、回退、记录或撤回裁决时使用。由本人在会话中输入决定。",
 	inputSchema: {
 		type: "object",
 		additionalProperties: false,
@@ -16045,12 +16073,18 @@ async function serve() {
 					"撤回裁决"
 				]
 			},
+			ruling_id: {
+				type: "string",
+				title: "撤回的裁决编号（仅撤回时填写）",
+				description: "例如 r-003"
+			},
 			note: {
 				type: "string",
 				title: "理由或裁决原话",
-				description: "推进可留空。撤回裁决请先写编号，例如 r-003，再写理由。"
+				description: "推进可留空。回退和撤回请写理由。"
 			}
 		};
+		const sent = Date.now();
 		const reply = await new Promise((finish) => {
 			const id = "ros-" + randomUUID();
 			pending = {
@@ -16061,7 +16095,7 @@ async function serve() {
 				id,
 				method: "elicitation/create",
 				params: {
-					mode: "form",
+					...forms === "form" ? { mode: "form" } : {},
 					message,
 					requestedSchema: {
 						type: "object",
@@ -16072,18 +16106,25 @@ async function serve() {
 			});
 		});
 		controller.signal.throwIfAborted();
+		const timing = "（" + forms + "，" + new Date(sent).toISOString() + " 发出，耗时 " + String(Date.now() - sent) + " ms）";
 		if (reply.error) {
 			const code = reply.error.code;
-			throw Error("研究者决定表单请求失败（MCP" + (typeof code === "number" ? " " + code : "") + "）。未修改项目。");
+			throw Error("研究者决定表单请求失败（MCP" + (typeof code === "number" ? " " + code : "") + "）" + timing + "。未修改项目。");
 		}
 		const answer = reply.result;
-		if (answer?.action === "cancel" || answer?.action === "decline") throw Error("会话返回" + answer.action + "，未收到研究者决定。未修改项目。");
+		if (answer?.action === "cancel" || answer?.action === "decline") throw Error("会话返回" + answer.action + timing + "，未收到研究者决定。未修改项目。");
 		if (answer?.action !== "accept" || typeof answer.content?.choice !== "string") throw Error("研究者决定表单没有返回有效答复。未修改项目。");
 		const content = answer.content;
 		const note = typeof content?.note === "string" ? content.note.trim() : "";
+		const ruling = typeof content?.ruling_id === "string" ? content.ruling_id.trim() : "";
+		if (ruling && content?.choice !== "撤回裁决") throw Error("填写裁决编号时请选择撤回裁决。未修改项目。");
 		if (content?.choice === "推进阶段") return "/ros-pass";
 		if (!note || /[\r\n]/.test(note)) throw Error("请用一行写下理由或裁决原话。未修改项目。");
 		if (content?.choice === "回退阶段") return "/ros-back " + note;
+		if (ruling) {
+			if (!/^r-\d{1,6}$/i.test(ruling) || /^r-\d+\s/i.test(note)) throw Error("请单独填写一个裁决编号，理由栏只写理由。未修改项目。");
+			return "/ros-rule drop " + ruling + " " + note;
+		}
 		if (content?.choice === "撤回裁决" && /^r-\d{1,6}\s+.+$/i.test(note)) return "/ros-rule drop " + note;
 		if (content?.choice === "记录裁决" && !/^drop\s+/i.test(note)) return "/ros-rule " + note;
 		throw Error("请核对操作和裁决编号。未修改项目。");
@@ -16144,7 +16185,7 @@ async function serve() {
 		if (id === void 0 || !method) continue;
 		if (method === "initialize") {
 			const cap = params?.capabilities?.elicitation;
-			forms = !!cap && (!!cap.form || Object.keys(cap).length === 0);
+			forms = cap?.form ? "form" : cap && Object.keys(cap).length === 0 ? "legacy" : false;
 			reply(id, {
 				protocolVersion: params?.protocolVersion,
 				capabilities: { tools: {} },

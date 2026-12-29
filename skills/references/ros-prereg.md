@@ -28,9 +28,16 @@
 ## Stop
 预注册写完即停；跑由 `ros-run` 接手。
 
+## 结果与对照
+
+预注册可写 `experiment_type`。纯采集用 `collection`，可行性验证用 `feasibility`，这两类可以省略基线。方法比较用 `comparison`，消融用 `ablation`。诊断和独立确认分别用 `diagnostic` 和 `confirmation`。
+
+在 `results.json` 中，若比较的是 `metrics.a.rate` 和 `metrics.b.rate`，可写 `"comparisons":[{"method":"a","baseline":"b","metric":"rate"}]`。两个值都应是数字。分母相同可以共用 `denominators.n`。不同指标的样本范围不同时，在 `metric_definitions` 中按指标填写，例如 `"a.rate":{"denominator":"denominators.cases"}`。原始计数和耗时可分别注明 `"kind":"count"` 和 `"kind":"duration"`。
+
 ## 种子预算
-默认 `seeds: 1`。要跑多个种子，先让人在 `rulings/rulings.yaml` 记一条允许这个预算的裁决，
-再在 `run.yaml` 写 `seed_permit: R-00x`；没有出处就是 `run.seeds.unauthorized`（error）。
+预注册的 `seeds` 是计划数量。实际用量取自本次运行的 `run.yaml` 和列入输出、实验编号匹配的 `results.json`。用 `seed` 写单个值，或用 `seeds` 列出实际种子。缺少记录时先查执行回执，不能从退出码推断是否派发。
+
+默认只用一个种子。多种子实验开始前请研究者亲自记裁决，使用“允许实验 e1 使用至多 3 个种子”这样的格式，把 e1 和上限换成实际值。在预注册中填写计划数量 `seeds` 和裁决编号 `seed_permit`。启动前框架核对多种子预算，执行后另记实际种子。审计按不同种子计数，核对实验编号、上限和裁决是否有效。旧裁决原话不符合格式时请研究者复核，保留原记录。
 
 ## Forbidden
 - 不写不可判定的阈值（“显著提升”“更好”）。

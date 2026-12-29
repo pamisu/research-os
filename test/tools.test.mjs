@@ -750,7 +750,7 @@ test('tool bodies run the whole vertical slice against the session workspace', a
     assert.match(passRefused.text, /\/ros-pass/)
     const backRefused = await call('research_back', { reason: '方向不成立' })
     assert.match(backRefused.text, /Error: 阶段回退由人类按 \/ros-back <理由> 完成/)
-    assert.match(backRefused.text, /逐字写进裁决账/)
+    assert.match(backRefused.text, /逐字写进阶段事件/)
     // Nothing moved: the same three-stage state, the same stage.
     assert.equal(await readStage('projects/p'), 'frame')
     const state = JSON.parse((await call('research_state', {})).text)
@@ -1222,6 +1222,13 @@ test('research_run performs the run and writes the machine half of run.yaml', as
     const warm = await invoke(host, 'ros-prove', '跑 e1')
     assert.equal((await warm.result).kind, 'success')
 
+    const preregPath = join(root,'experiments/e1/prereg.yaml')
+    const original = await readFile(preregPath,'utf8')
+    await writeFile(preregPath,original + 'seeds: 2\n')
+    const blocked = await call('research_run',{experiment:'e1',command:'node produce.cjs',skill:'ros-prove'})
+    assert.match(blocked.text,/未启动实验/)
+    await assert.rejects(readFile(join(root,'experiments/e1/results.json')),{code:'ENOENT'})
+    await writeFile(preregPath,original)
     const ran = await call('research_run', {
       experiment: 'e1',
       command: 'node produce.cjs',
@@ -1231,6 +1238,7 @@ test('research_run performs the run and writes the machine half of run.yaml', as
     const manifestRaw = await readFile(join(root, 'experiments/e1/run.yaml'), 'utf8')
     const manifest = load(manifestRaw)
     assert.equal(manifest.machine.written_by, 'research_run')
+    assert.deepEqual(manifest.seeds, [0])
     assert.equal(manifest.exit_code, 0)
     assert.equal(typeof manifest.machine.wall_seconds, 'number')
     assert.equal(typeof manifest.machine.substrate.node, 'string')
@@ -1259,6 +1267,7 @@ test('research_run performs the run and writes the machine half of run.yaml', as
     assert.match(failed.text, /exit=3/)
     const failedManifest = load(await readFile(join(root, 'experiments/e1/run.yaml'), 'utf8'))
     assert.equal(failedManifest.exit_code, 3)
+    assert.equal(failedManifest.seeds, undefined)
     assert.equal(Array.isArray(failedManifest.failures) && failedManifest.failures.length > 0, true)
   } finally {
     resetPermits()
@@ -1826,6 +1835,8 @@ test('/ros-rule drop retires a rule the human says can no longer fire', async ()
     const droppedText = (await dropped.result).text
     assert.equal((await dropped.result).kind, 'success', droppedText)
     assert.match(droppedText, /已撤回裁决 R-001/)
+    const again = await invoke(host, 'ros-rule', 'drop r-001 新理由不能覆盖旧理由')
+    assert.equal((await again.result).kind, 'error')
     const ledger = load(await readFile(join(root, 'rulings/rulings.yaml'), 'utf8'))
     assert.equal(ledger.rulings.length, 1, 'the line stays')
     assert.equal(ledger.rulings[0].dropped.reason, '需要申请的那个数据源已经不用了')
@@ -1878,13 +1889,13 @@ test('/ros-pass passes a green frame gate, and /ros-back rolls it back with the 
     assert.match(backText, /方案版本没有变/)
     assert.equal(await readStage(root), 'frame')
     // A rollback moves the stage only: the plan version stays and the reason is
-    // kept verbatim as a ruling. Old evidence stays on disk and waits for its
+    // kept verbatim in the event. Old evidence stays on disk and waits for its
     // own stage instead of blocking the frame gate.
     const plan = await readFile(join(root, 'plan.md'), 'utf8')
     assert.match(plan, /version: 1/)
-    const rulings = await readFile(join(root, 'rulings/rulings.yaml'), 'utf8')
-    assert.match(rulings, new RegExp(reason))
-    assert.equal(/archived/.test(rulings), false)
+    const events = await readFile(join(root, 'ledger/events.jsonl'), 'utf8')
+    assert.ok(events.includes(reason))
+    await assert.rejects(readFile(join(root, 'rulings/rulings.yaml')), {code: 'ENOENT'})
     assert.equal(current('sess-1'), undefined, '/ros-back must not arm a skill')
   } finally {
     resetPermits()
@@ -2270,6 +2281,12 @@ test('the briefing carries the rulings that apply to this stage, not all of them
       '    check: {kind: manual, ref: 人工复核}',
       '    scope: present',
       '    accident: 一次表格口径混用',
+      '  - id: R-003',
+      '    rule: 已撤回的旧约束',
+      '    dropped: {reason: 已撤回}',
+      '  - id: R-004',
+      '    rule: 已被替代的旧约束',
+      '    superseded_by: R-001',
       '',
     ].join('\n'))
     const context = await buildContext(
@@ -2278,6 +2295,7 @@ test('the briefing carries the rulings that apply to this stage, not all of them
     )
     assert.match(context.text, /R-001/)
     assert.doesNotMatch(context.text, /R-002/)
+    assert.doesNotMatch(context.text, /旧约束|R-003|R-004/)
     assert.match(context.text, /本段适用 1 条/)
   } finally {
     await rm(ws, { recursive: true, force: true })

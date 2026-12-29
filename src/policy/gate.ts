@@ -111,8 +111,8 @@ function rootOrAncestor(roots: readonly ProjectRoot[], absolute: string): Projec
   const target = resolve(absolute)
   for (const root of roots) {
     const canonical = resolve(root.root)
-    if (target === canonical) return root
-    if (canonical.startsWith(`${target}/`)) return root
+    const rel = relative(target, canonical)
+    if (rel === '' || normalizeRel(rel) !== null) return root
   }
   return undefined
 }

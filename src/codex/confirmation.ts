@@ -22,7 +22,7 @@ const tools = [
   },
   {
     name:'research_decide',
-    description:'只在研究者要推进、回退或记录裁决时使用。由本人在会话中输入决定。',
+    description:'只在研究者要推进、回退、记录或撤回裁决时使用。由本人在会话中输入决定。',
     inputSchema:{type:'object',additionalProperties:false,required:['directory'],properties:{directory}},
   },
 ]
@@ -33,7 +33,7 @@ export async function serve() {
   const send = (data:object)=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...data})+'\n')
   const reply = (id:Id,result:unknown)=>send({id,result})
   const error = (id:Id,code:number,message:string)=>send({id,error:{code,message}})
-  let forms:boolean|undefined
+  let forms:'form'|'legacy'|false|undefined
   let active:Id|undefined
   let controller=new AbortController()
   let pending:{id:string; finish:(value:Message)=>void}|undefined
@@ -42,30 +42,39 @@ export async function serve() {
     if (!forms) throw Error('当前会话不支持研究者决定表单。未修改项目。')
     const properties = {
       choice:{type:'string',title:'你的决定',enum:['推进阶段','回退阶段','记录裁决','撤回裁决']},
-      note:{type:'string',title:'理由或裁决原话',description:'推进可留空。撤回裁决请先写编号，例如 r-003，再写理由。'},
+      ruling_id:{type:'string',title:'撤回的裁决编号（仅撤回时填写）',description:'例如 r-003'},
+      note:{type:'string',title:'理由或裁决原话',description:'推进可留空。回退和撤回请写理由。'},
     }
+    const sent = Date.now()
     const reply = await new Promise<Message>(finish=>{
       const id = 'ros-'+randomUUID()
       pending = {id,finish}
       send({id,method:'elicitation/create',params:{
-        mode:'form',message,requestedSchema:{type:'object',properties,required:['choice']},
+        ...(forms==='form'?{mode:'form'}:{}),message,requestedSchema:{type:'object',properties,required:['choice']},
       }})
     })
     controller.signal.throwIfAborted()
+    const timing='（'+forms+'，'+new Date(sent).toISOString()+' 发出，耗时 '+String(Date.now()-sent)+' ms）'
     if (reply.error) {
       const code=(reply.error as {code?:unknown}).code
-      throw Error('研究者决定表单请求失败（MCP'+(typeof code==='number'?' '+code:'')+'）。未修改项目。')
+      throw Error('研究者决定表单请求失败（MCP'+(typeof code==='number'?' '+code:'')+'）'+timing+'。未修改项目。')
     }
     const answer=reply.result as {action?:unknown;content?:Record<string,unknown>}|undefined
     if (answer?.action==='cancel' || answer?.action==='decline')
-      throw Error('会话返回'+answer.action+'，未收到研究者决定。未修改项目。')
+      throw Error('会话返回'+answer.action+timing+'，未收到研究者决定。未修改项目。')
     if (answer?.action!=='accept' || typeof answer.content?.choice!=='string')
       throw Error('研究者决定表单没有返回有效答复。未修改项目。')
     const content = answer.content
     const note = typeof content?.note==='string' ? content.note.trim() : ''
+    const ruling = typeof content?.ruling_id==='string' ? content.ruling_id.trim() : ''
+    if (ruling && content?.choice!=='撤回裁决') throw Error('填写裁决编号时请选择撤回裁决。未修改项目。')
     if (content?.choice==='推进阶段') return '/ros-pass'
     if (!note || /[\r\n]/.test(note)) throw Error('请用一行写下理由或裁决原话。未修改项目。')
     if (content?.choice==='回退阶段') return '/ros-back '+note
+    if (ruling) {
+      if (!/^r-\d{1,6}$/i.test(ruling) || /^r-\d+\s/i.test(note)) throw Error('请单独填写一个裁决编号，理由栏只写理由。未修改项目。')
+      return '/ros-rule drop '+ruling+' '+note
+    }
     const drop = /^r-\d{1,6}\s+.+$/i
     if (content?.choice==='撤回裁决' && drop.test(note)) return '/ros-rule drop '+note
     if (content?.choice==='记录裁决' && !/^drop\s+/i.test(note)) return '/ros-rule '+note
@@ -110,7 +119,7 @@ export async function serve() {
     if (id===undefined || !method) continue
     if (method==='initialize') {
       const cap=(params?.capabilities as {elicitation?:{form?:object}})?.elicitation
-      forms=!!cap && (!!cap.form || Object.keys(cap).length===0)
+      forms=cap?.form ? 'form' : cap && Object.keys(cap).length===0 ? 'legacy' : false
       reply(id,{protocolVersion:params?.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'research_os',version:'0.4.0'}})
     } else if (method==='ping') reply(id,{})
     else if (method==='resources/list') reply(id,{resources:[]})

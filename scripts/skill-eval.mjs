@@ -516,7 +516,7 @@ await check('backStage refuses to move forward', async () => {
   }
 })
 
-await check('backStage moves the stage only, transcribes the reason as a ruling, and leaves the plan alone', async () => {
+await check('backStage moves the stage only, records the reason in the event, and leaves the plan alone', async () => {
   const { root, cleanup } = await fixture('prove-ready')
   try {
     const reason = '护栏只记忆不判对象，先把判定对象改对'
@@ -526,9 +526,10 @@ await check('backStage moves the stage only, transcribes the reason as a ruling,
     assert.equal(await readStage(root), 'frame')
     const plan = await readFile(join(root, 'plan.md'), 'utf8')
     assert.ok(plan.startsWith('---\nversion: 1'), '回退不改方案版本')
-    // 人的原话进裁决账，逐字，且标明来源是回退。
-    const rulings = await readRulings(root)
-    assert.ok(rulings.rulings.some((ruling) => ruling.quote === reason), '人类理由要逐字进裁决账')
+    const {readEvents} = await import('../lib/types/kernel/ledger.js')
+    const event = (await readEvents(root, 100)).events.findLast(e => e.type === 'stage.back')
+    assert.equal(event.data.reason, reason)
+    assert.ok(!(await readRulings(root)).rulings.some(r => r.quote === reason))
     // 旧产物不删也不打标签：回退不是改方案，所以没有产物因为回退变成待重签。
     const verdict = splitFrontmatter(await readFile(join(root, 'experiments/e1/verdict.md'), 'utf8')).data
     assert.equal(verdict.verdict, 'support', '旧判决不能因为回退被改掉')

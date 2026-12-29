@@ -288,21 +288,23 @@ async function main() {
     record('8 /ros-pass 在手续齐全后把立题 → 实证，ledger 记 actor=human', 'stage.advance')
   }
 
-  // ── 9. going back moves the stage and keeps the human's reason as a ruling ─
+  // ── 9. going back moves the stage and keeps the human's reason in the event ─
   {
+    const before = await readFile(join(root, RULINGS_PATH), 'utf8')
     const back = await run('ros-back', '护栏只记忆不判对象，先把判定对象改对')
     assert.equal(back.kind, 'success', back.text)
     assert.match(back.text, /方案版本没有变/)
     const plan = await readFile(join(root, 'plan.md'), 'utf8')
     assert.match(plan, /^---\nversion: 1/)
     const rulings = await readFile(join(root, 'rulings/rulings.yaml'), 'utf8')
-    assert.ok(rulings.includes('护栏只记忆不判对象，先把判定对象改对'), '人的原话要逐字进裁决账')
-    assert.ok(rulings.includes('source: back'))
+    assert.equal(rulings, before)
+    const event = (await readEvents(root, 100)).events.findLast(item => item.type === 'stage.back')
+    assert.equal(event.data.reason, '护栏只记忆不判对象，先把判定对象改对')
     const stageText = await readFile(join(root, 'project.yaml'), 'utf8')
     assert.match(stageText, /stage: frame/)
     const noReason = await run('ros-back', '   ')
     assert.equal(noReason.kind, 'error')
-    record('9 /ros-back 只移动阶段、把原话记成裁决、退回 frame；理由必填', 'stage.back')
+    record('9 /ros-back 只移动阶段、把原话记入阶段事件、退回 frame；理由必填', 'stage.back')
   }
 
   // ── view state is browser-only ───────────────────────────────────────────
