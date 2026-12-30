@@ -10,9 +10,10 @@
 import { requirements, type Ask, type ReviewedRule } from './requirements.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { inspectRebuild, backupRebuild, rebuildSummary, refreshGuides } from '../kernel/rebuild.js'
-import { lstat, mkdir, readFile, readdir, rename as renamePath, rm, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, readdir, rename as renamePath, stat, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
-import { dump } from 'js-yaml'
+import { dump, load } from 'js-yaml'
+import { canonicalTarget } from '../policy/gate.js'
 import type { ProjectEntry, RegistryRead } from '../registry.js'
 import {
   REGISTRY_DIR,
@@ -30,6 +31,7 @@ import {
   checkAdoption,
   ensureProjectReadme,
   ensureScaffold,
+  SCAFFOLD_DIRS, OTHER_INDEX, OTHER_README,
   scanProject,
   structureReport,
 } from '../adoption.js'
@@ -643,7 +645,7 @@ async function repairProjectFiles(root: string, id: string, title: string): Prom
 }
 
 /**
- * Move the old rejection ledger into the lesson ledger, then delete it.
+ * Copy the old rejection ledger into the lesson ledger. Keep the source.
  *
  * The two ledgers hold the same intent and different shapes: a rejection kept
  * the candidate, a lesson keeps what the abandonment taught. Migration therefore
@@ -680,7 +682,7 @@ async function previewProjectRepairs(root: string): Promise<RepairPreview> {
   if (!(await existsFile(resolve(root, LESSONS_PATH)))) {
     if (await existsFile(resolve(root, LEGACY_REJECTIONS_PATH))) {
       const read = await readLessons(root)
-      actions.push(`lessons/lessons.yaml：从旧否决账迁移 ${String(read.lessons.length)} 条（旧文件随后删除）`)
+      actions.push(`lessons/lessons.yaml：从旧否决账迁移 ${String(read.lessons.length)} 条（保留原件）`)
     } else {
       actions.push('lessons/lessons.yaml：按模板建空账')
     }
@@ -689,12 +691,17 @@ async function previewProjectRepairs(root: string): Promise<RepairPreview> {
   return { missing, actions }
 }
 
-async function migrateLessons(root: string, project: string): Promise<string | undefined> {
+async function migrateLessons(root: string, project: string, preview=false): Promise<string | undefined> {
   const target = resolve(root, LESSONS_PATH)
   if (await existsFile(target)) return undefined
   const legacy = resolve(root, LEGACY_REJECTIONS_PATH)
   if (!(await existsFile(legacy))) return undefined
   const read = await readLessons(root)
+  const original = load(await readFile(legacy,'utf8')) as {rejections?:unknown} | null
+  if (!read.legacy || read.parseErrors || !Array.isArray(original?.rejections) ||
+      original.rejections.length!==read.lessons.length)
+    throw Error('旧否决账有无法识别的记录，已保留原件，未生成教训账。')
+  if (preview) return
   const entries = read.lessons.map((lesson) => ({
     id: lesson.id,
     route: lesson.route,
@@ -708,11 +715,40 @@ async function migrateLessons(root: string, project: string): Promise<string | u
     ...(lesson.at === undefined ? {} : { at: lesson.at }),
   }))
   await mkdir(dirname(target), { recursive: true })
-  await writeFile(target, dump({ version: 1, project, lessons: entries }, { lineWidth: 120 }), 'utf8')
-  await rm(legacy, { force: true })
-  await rm(dirname(legacy), { recursive: true, force: true }).catch(() => undefined)
+  await writeFile(target, dump({ version: 1, project, lessons: entries }, { lineWidth: 120 }), {encoding:'utf8',flag:'wx'})
   const debt = entries.filter((entry) => entry.cite === '').length
-  return `${LESSONS_PATH}：从旧否决账搬来 ${String(entries.length)} 条（旧文件已删）${debt === 0 ? '' : `；其中 ${String(debt)} 条没有 cite，要补上它死于哪份证据`}`
+  return `${LESSONS_PATH}：从旧否决账复制 ${String(entries.length)} 条（保留原件）${debt === 0 ? '' : `；其中 ${String(debt)} 条没有 cite，要补上它死于哪份证据`}`
+}
+
+// Explicit, repeatable update path. Never start a maintenance turn, change
+// lifecycle, infer a missing stage, or let research debt trigger a rewrite.
+async function adaptProject(root:string, entry:ProjectEntry):Promise<CommandResult> {
+  if (entry.lifecycle!=='active' || entry.archived) throw Error('请先核对项目接管状态。')
+  const files=['project.yaml','README.md',OTHER_INDEX,OTHER_README,RULINGS_PATH,LESSONS_PATH,
+    LEGACY_REJECTIONS_PATH,'ledger/events.jsonl']
+  const missing:string[]=[]
+  for (const name of [...SCAFFOLD_DIRS,...files]) {
+    const path=resolve(root,name)
+    const info=await lstat(path).catch((e:NodeJS.ErrnoException)=>{
+      if(e.code!=='ENOENT') throw e
+      return null
+    })
+    if (canonicalTarget(path)!==path || (info && (info.isSymbolicLink() ||
+        (files.includes(name) ? !info.isFile() || info.nlink!==1 : !info.isDirectory()))))
+      throw Error('适配已停止，请核对路径 '+name)
+    if (!info && name!==LEGACY_REJECTIONS_PATH && name!=='ledger/events.jsonl') missing.push(name)
+  }
+  const meta=await readProjectYaml(root)
+  const stage=typeof meta?.stage==='string'?normalizeStage(meta.stage):undefined
+  if (!stage || meta?.id!==entry.id) throw Error('项目编号或阶段不明，未适配。请先核对 project.yaml。')
+  const status=entry.id+' · '+STAGE_LABELS[stage]+' · /'+STAGE_SKILLS[stage]
+  if (!missing.length && meta.stage===stage) return {kind:'success',text:status+'。结构已兼容，无需重建。'}
+  if (missing.includes(LESSONS_PATH)) await migrateLessons(root,entry.id,true)
+  const result=await repairProjectFiles(root,entry.id,entry.title??entry.id)
+  if (result.after.length) throw Error('仍缺少 '+result.after.join('、')+'。请核对已完成的修复。')
+  const changes=[...missing,...result.migration]
+  await appendEvent(root,{type:'project.adapt',actor:'human',project:entry.id,data:{changes}})
+  return {kind:'success',text:status+'。已适配 '+changes.join('、')+'。未改研究正文或推进阶段。'}
 }
 
 /**
@@ -781,7 +817,7 @@ const navigation = [
   '日常会话　只读接手 /ros-session　讨论下一步 /ros-next　保存交接 /ros-save',
   '研究者要求　查看 /ros-rule　新增 /ros-add-rule　修改 /ros-edit-rule　撤回 /ros-drop-rule',
   '阶段　推进 /ros-pass　回退 /ros-back',
-  '项目　列表 /ros-project　切换 /ros-use　新建 /ros-new　接管 /ros-adopt　整理 /ros-rebuild',
+  '项目　列表 /ros-project　切换 /ros-use　新建 /ros-new　接管 /ros-adopt　更新后 /ros-rebuild 适配',
   '管理　改名 /ros-rename　搬迁 /ros-move　删除 /ros-remove　体检 /ros-doctor　暂停 /ros-disable　恢复 /ros-enable',
 ].join('\n')
 
@@ -947,7 +983,7 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
    * read: structure, stage name, plan skeleton, legacy ledgers, the gate and the
    * audit.
    */
-  disposers.push(registry.register({
+  const doctorCommand: CommandDefinition = {
     name: 'ros-doctor',
     description: '体检（只查不改）：骨架缺什么、旧阶段名与旧账会怎么迁、门禁缺什么、哪些产物待重签、哪些证据基于旧版方案。要修复请用 /ros-rebuild。',
     async handler(invocation) {
@@ -1013,7 +1049,8 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
       lines.push(`下一步：/${context.next.skill} <你的要求>（${context.next.label}）`)
       return { kind: 'success', text: lines.join('\n') }
     },
-  }))
+  }
+  disposers.push(registry.register(doctorCommand))
 
   /**
    * Pause and resume are one file, so both are one keystroke and neither needs a
@@ -1867,6 +1904,13 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
           }
           const display = (entry.title || entry.id)+'\n'+root
           if (name === 'ros-rebuild') {
+            if (arg==='适配') {
+              await checkTarget()
+              const update=await adaptProject(root,entry)
+              await checkTarget()
+              const report=await doctorCommand.handler({...invocation,rawInput:''})
+              return {...report,text:[update.text,'适配后复查',report.text].join('\n')}
+            }
             const preview = await rebuildProject(host, invocation, entry.id+' --preview')
             if (preview.kind==='error' || !invocation.ask || /仅看|预览|只读|preview/i.test(arg)) return preview
             const choice = await ask(display+'\n'+preview.text,['仅预览','只修复结构','整理历史材料','改写活动文稿'])

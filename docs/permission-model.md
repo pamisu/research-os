@@ -8,9 +8,9 @@
 
 ### 宿主与会话边界
 
-正式操作只在 Harness 会话内发起。Codex 仅暴露 `research_submit` 和 `research_decide`。后者可接收候选，模型参数不含同意字段。文字确认只处理宿主提供的 Stop 和 UserPromptSubmit 事件。插件在本地内存核对当前会话、项目、版本、预览全文和下一条本人消息，不保留聊天记录。MCP 连接和宿主是信任边界，模型工具调用带有 callId，不能充当交互事件。DSH 使用本人输入的会话命令。禁止系统窗口、外部确认服务、日志解析、文件投递以及静默重试。插件不修改宿主权限。
+正式操作只在 Harness 会话内发起。Codex 仅暴露 `research_submit` 和 `research_decide`。后者默认通过 proposal 发起文字确认。只有本人明确要求表单才传 confirmation=form。只传目录会被拒绝，模型参数不含同意字段。文字确认只处理宿主提供的 Stop 和 UserPromptSubmit 事件。插件在本地内存核对当前会话、项目、版本、预览全文和下一条本人消息，不保留聊天记录。MCP 连接和宿主是信任边界，模型工具调用带有 callId，不能充当交互事件。DSH 使用本人输入的会话命令。禁止系统窗口、外部确认服务、日志解析、文件投递以及静默重试。插件不修改宿主权限。
 
-开发验收用 `pnpm run accept-codex-form` 启动隔离的 Codex app-server。可用 `ROS_CODEX` 指定与桌面应用一致的可执行文件。测试仅使用临时项目和临时 Codex 配置，不请求模型。对照覆盖宿主自动拒绝、客户端声明表单输入能力、取消和按需审批下的裁决录入与撤回。另用 `pnpm run accept-codex-chat` 在隔离的临时插件配置中测试完全访问模式。测试驱动不随插件安装。
+开发验收用 `pnpm run accept-codex-form` 启动隔离的 Codex app-server。可用 `ROS_CODEX` 指定与桌面应用一致的可执行文件。测试仅使用临时项目和临时 Codex 配置，不请求模型。对照覆盖宿主自动拒绝、客户端声明表单输入能力、取消和按需审批下的裁决录入与撤回。另用 `pnpm run accept-codex-chat` 在隔离的临时插件配置中测试完全访问模式。文字验收用固定预览模拟 Stop，下一条确认由真实宿主的 UserPromptSubmit 送达。测试驱动不随插件安装。
 
 ## 1 基本集合
 

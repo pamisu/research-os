@@ -149,7 +149,7 @@ async function connect(t,home,capabilities) {
 test('legacy form capability omits mode and reports decline without assuming user intent',async t=>{
   const {root,ws}=await fixture(t,'frame-ready')
   const {request,send,receive}=await connect(t,ws,{elicitation:{}})
-  request(2,'tools/call',{name:'research_decide',arguments:{directory:root}})
+  request(2,'tools/call',{name:'research_decide',arguments:{directory:root,confirmation:'form'}})
   const prompt=await receive()
   assert.equal(prompt.params.mode,undefined)
   send({id:prompt.id,result:{action:'decline'}})
@@ -160,7 +160,7 @@ test('legacy form capability omits mode and reports decline without assuming use
 test('Codex asks only for human decisions and ignores stale or invalid replies', {timeout:30000}, async t=>{
   const {root,ws}=await fixture(t,'frame-ready')
   const {request,send,receive}=await connect(t,ws,{elicitation:{form:{}}})
-  const decide = (id,args={})=>request(id,'tools/call',{name:'research_decide',arguments:{directory:root,...args}})
+  const decide = (id,args={confirmation:'form'})=>request(id,'tools/call',{name:'research_decide',arguments:{directory:root,...args}})
   const submit = id=>request(id,'tools/call',{name:'research_submit',arguments:{
     directory:root,command:'/ros-frame',calls:[write('plan.md',read(root,'plan.md')+'\n按会话授权写入。')],
   }})
@@ -177,6 +177,8 @@ test('Codex asks only for human decisions and ignores stale or invalid replies',
   decide(2,{choice:'推进阶段'})
   assert.equal((await receive()).result.isError,true)
   const beforeLedger=existsSync(join(root,'ledger/events.jsonl'))?read(root,'ledger/events.jsonl'):null
+  decide(14,{})
+  assert.match((await receive()).result.content[0].text,/未打开表单/)
   decide(13)
   const probe=await receive()
   assert.equal(probe.params.requestedSchema.properties.choice.enum[0],'仅检查会话表单')
@@ -199,7 +201,7 @@ test('Codex asks only for human decisions and ignores stale or invalid replies',
   assert.equal(load(read(root,'project.yaml')).stage,'frame')
   for (const [id,packet,why] of [
     [5,{error:{code:-32603,message:'private details'}},/MCP -32603/],
-    [6,{result:{action:'decline'}},/decline.*on-request/],
+    [6,{result:{action:'decline'}},/decline.*不重试/],
     [7,{result:{action:'accept',content:{confirm:true}}},/有效答复/],
   ]) {
     decide(id)
@@ -247,7 +249,7 @@ test('Codex migrates reviewed drafts through the packaged MCP server without for
     const updated=saved[file].replace(/(based_on_plan|plan_version): 1/, '$1: 2')
     work(['--draft',file,version],updated+'\n'+(file.endsWith('yaml')?'# ':'')+'已核对原始证据。\n')
   }
-  request(2,'tools/call',{name:'research_decide',arguments:{directory:root}})
+  request(2,'tools/call',{name:'research_decide',arguments:{directory:root,confirmation:'form'}})
   assert.match((await receive()).result.content[0].text,/不支持研究者决定/)
   const batch={directory:root,command:'/ros-project rebuild prove-ready --rewrite',
     calls:docs.map(path=>({tool:'research_write_artifact',args:{path,use_draft:true}}))}
@@ -408,9 +410,61 @@ test('form decisions confirm an AI batch once, or accept manually entered lines'
   submit(4,{...fields,proposal:{action:'新增要求',items:[items[0],'不应写入的要求']}})
   assert.ok((await receive()).result.isError)
   assert.equal(rules().length,before+2)
-  submit(5)
+  submit(5,{confirmation:'form'})
   accept(await receive(),{choice:'新增要求',note:'要求甲完整内容\r\n要求乙完整内容'})
   accept(await receive(),{choice:'确认新增'})
   assert.ok(!(await receive()).result.isError)
   assert.equal(rules().length,before+4)
+})
+
+test('Codex routes only direct skill tokens, with no authority or fallback form',async t=>{
+  const {root,ws}=await fixture(t)
+  const {request,receive}=await connect(t,ws,{elicitation:{form:{}}})
+  let id=10
+  async function route(message){
+    request(++id,'tools/call',{name:'research_decide',_meta:{threadId:'local'},
+      arguments:{event:'UserPromptSubmit',session:'local',turn:String(id),cwd:root,message}})
+    return JSON.parse((await receive()).result.content[0].text).hookSpecificOutput?.additionalContext
+  }
+  for (const text of ['/ros-prove 分析结果','／ros-prove　分析结果','ros-prove'])
+    assert.match(await route(text),/ros-prove.*SKILL.md/)
+  for (const text of ['解释 /ros-pass','/ros-pass!','/ros-unknown','/ros-enable','确认'])
+    assert.equal(await route(text),undefined)
+  assert.match(await route('/ros-pass'),/只读/)
+  assert.equal(load(read(root,'project.yaml')).stage,'prove')
+})
+
+test('adaptation preserves research, migrates legacy stage and leaves no second event',async t=>{
+  const {root}=await fixture(t)
+  const paths=['plan.md','handoff.md','claims/claims.yaml','evidence/frozen.yaml','rulings/rulings.yaml']
+  const before=paths.map(p=>read(root,p))
+  writeFileSync(join(root,'project.yaml'),read(root,'project.yaml').replace('stage: prove','stage: experiment'))
+  rmSync(join(root,'lessons/lessons.yaml'),{force:true})
+  mkdirSync(join(root,'rejections'),{recursive:true})
+  writeFileSync(join(root,'rejections/rejections.yaml'),'rejections: [{id: reject, what: old, why: failed}]')
+  writeFileSync(join(root,'rejections/notes.md'),'keep')
+  await assert.rejects(submit(root,'/ros-rebuild 适配',[write('plan.md','oops')]))
+  assert.match(await submit(root,'/ros-rebuild 适配'),/已适配/)
+  assert.equal(load(read(root,'project.yaml')).stage,'prove')
+  assert.match(read(root,'lessons/lessons.yaml'),/old/)
+  assert.equal(read(root,'rejections/notes.md'),'keep')
+  assert.match(read(root,'rejections/rejections.yaml'),/reject/)
+  const log=read(root,'ledger/events.jsonl')
+  assert.match(await submit(root,'/ros-rebuild 适配'),/无需重建/)
+  assert.equal(read(root,'ledger/events.jsonl'),log)
+  assert.deepEqual(paths.map(p=>read(root,p)),before)
+  await assert.rejects(submit(root,'/ros-review',[write('plan.md',before[0])]),/评审只/)
+})
+
+test('unknown stage and unreadable legacy rows cannot become fresh defaults',async t=>{
+  const {root}=await fixture(t)
+  const project=read(root,'project.yaml')
+  writeFileSync(join(root,'project.yaml'),project.replace('stage: prove','stage: unknown'))
+  await assert.rejects(submit(root,'/ros-rebuild 适配'),/阶段不明/)
+  writeFileSync(join(root,'project.yaml'),project)
+  rmSync(join(root,'lessons/lessons.yaml'),{force:true})
+  mkdirSync(join(root,'rejections'),{recursive:true})
+  writeFileSync(join(root,'rejections/rejections.yaml'),'rejections: [{}]')
+  await assert.rejects(submit(root,'/ros-rebuild 适配'),/无法识别/)
+  assert.ok(!existsSync(join(root,'lessons/lessons.yaml')))
 })

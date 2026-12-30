@@ -85,7 +85,7 @@ export interface CommandHost {
  */
 export declare function buildInstruction(skill: string, rawInput: string, context: ProjectContext, brief?: string): string;
 /**
- * Move the old rejection ledger into the lesson ledger, then delete it.
+ * Copy the old rejection ledger into the lesson ledger. Keep the source.
  *
  * The two ledgers hold the same intent and different shapes: a rejection kept
  * the candidate, a lesson keeps what the abandonment taught. Migration therefore

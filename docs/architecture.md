@@ -276,7 +276,7 @@ cite + 逐字 quote + 一句 what）、`ours`（我们选哪边）、`diff`（�
   只用于归位）：读 `route-card.md` 与既有材料，写成 `plan.md` 与各段产物。
   内核不生成占位骨架——「待补」会把没读过的东西冒充成方案。
   旧的 `rejections/rejections.yaml`
-  逐条转成教训（`what → route`、`ruling → cite`、`revive_if` 照搬），写完删掉旧文件。
+  逐条转成教训（`what → route`、`ruling → cite`、`revive_if` 照搬），保留旧文件。
   转出来的条目缺 `retired_plan` 与 `salvaged`；`retired_plan` 现在是清退时的方案版本，
   不再要求与历史上的回退次数对账。
 - `decisions/` 保留只读，不再参与任何门禁。

@@ -3,7 +3,7 @@ import { readFile, realpath } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { load } from 'js-yaml'
 import { projectRootsOf, registerResearchTools } from '../index.js'
-import { registerCommands, type CommandDefinition } from '../commands/index.js'
+import { COMMAND_NAMES, registerCommands, type CommandDefinition } from '../commands/index.js'
 import { normalizeProjectRoot, readRegistry } from '../registry.js'
 import { claim, currentPermit, disarm } from '../policy/active.js'
 import { canonicalTarget } from '../policy/gate.js'
@@ -21,6 +21,15 @@ type Call = {tool: string; args: Record<string, unknown>}
 type Batch = {command:string; calls:Call[]}
 const writers = new Set(['research_write_artifact','research_run','research_write_figure','research_compile','research_retire'])
 const readers = new Set(['research_state','research_context','research_gate','research_arxiv'])
+
+// Installed MCP entry lives in <plugin>/runtime. A prompt can select a
+// packaged skill, never an arbitrary path or a write permit.
+export function skillHint(message:string) {
+  const name=/^[\/／]?(ros(?:-[a-z]+)*)(?=\s|$)/.exec(message.trim())?.[1]
+  if (!name || name==='ros-enable' || name==='ros-disable' || !COMMAND_NAMES.some(n=>n===name)) return
+  const path=resolve(import.meta.dirname,'../skills',name,'SKILL.md')
+  return 'Research OS 会话入口 '+name+'。先读 '+path+'，按该技能处理本条任务。询问用法、引用示例或范围不明时只读。决定默认用 proposal 文字确认。不得调用系统窗口、外部程序或其他通道收集决定。'
+}
 
 async function locate(root:string) {
   // Resolve by directory. Never borrow the last project selected by another UI.
@@ -120,6 +129,7 @@ export async function runHost(directory:string, action:string, input:string, ask
       agent:{id,followup(message) {brief = (message as {content:{text:string}[]}).content[0].text}},
       rawInput:rest.join(' '),signal,reviewed,
       ...(action==='human' ? {ask:async (message:string,choices?:string[])=>{
+        if (review) throw Error('本次预览未包含所需决定，已停止，未打开表单。')
         await check()
         const answer=await ask(message,{choices})
         await check()
@@ -171,6 +181,10 @@ export async function runHost(directory:string, action:string, input:string, ask
   const {calls} = batch
   const line = batch.command==='/ros-rebuild 改写' ? rebuild+' --rewrite'
     : batch.command==='/ros-rebuild 整理' ? rebuild : batch.command
+  if (line==='/ros-rebuild 适配' && !calls.length) {
+    await check()
+    return command('/ros-rebuild 适配')
+  }
   if (line==='/ros-rebuild 修复' && !calls.length) {
     await check()
     return command(rebuild+' --repair')
@@ -197,6 +211,8 @@ export async function runHost(directory:string, action:string, input:string, ask
       checkPath(path)
     }
     if (maintenance && c.tool!=='research_write_artifact') throw Error('迁移仅允许整理文件。')
+    if (skill==='ros-review' && (c.tool!=='research_write_artifact' || !/^reviews\/[^/]+\/review\.md$/.test(String(c.args.path)) || c.args.source!==undefined))
+      throw Error('评审只允许写 reviews/<轮次>/review.md。')
     if (rewrite && (c.args.source !== undefined || !/^(plan\.md|handoff\.md|claims\/claims\.yaml|literature\/(survey|novelty)\.md|paper\/main\.tex)$/.test(String(c.args.path))))
       throw Error('整理仅改写现有文稿，证据与实验保留原件。')
     if (c.args.use_draft) {

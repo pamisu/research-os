@@ -1401,6 +1401,8 @@ export function registerResearchTools(host: {
         return textResult('Error: content 与 source 必须且只能给一个：content 直接写正文，source 复制已有的全文（编号、路径、目录或一列）。')
       }
       const declared = typeof args.path === 'string' ? args.path.trim() : ''
+      if (armed === 'ros-review' && (!/^reviews\/[^/]+\/review\.md$/.test(declared) || args.source !== undefined))
+        return textResult('Error: /ros-review 只能写本轮评审报告。')
       if (armed === 'ros-save' && (declared !== 'handoff.md' || args.source !== undefined || args.use_draft)) return textResult('Error: /ros-save 只能写本次交接 handoff.md。')
       if (currentPermit(host.sessionId())?.rewriteOnly) {
         if (args.source !== undefined || args.schema !== undefined ||
@@ -1633,6 +1635,7 @@ export function registerResearchTools(host: {
       if (claimed !== armed) {
         return textResult(`Error: skill 参数必须是本回合由命令启动的 "${armed}"，收到 "${claimed}"。`)
       }
+      if (armed === 'ros-review') return textResult('Error: /ros-review 只能写本轮评审报告。')
       if (armed === 'ros-save') return textResult('Error: /ros-save 只能保存交接。')
       if (isReadOnlySkill(armed)) {
         return textResult(`Error: ${armed} 是只读技能：这一回合只给建议，不写文件、不清退、不跑实验。要动手请另敲对应的 /ros-frame、/ros-prove 或 /ros-present。`)
@@ -1803,6 +1806,7 @@ export function registerResearchTools(host: {
       }
       const claimed = typeof args.skill === 'string' ? args.skill.trim() : ''
       if (claimed !== armed) return textResult(`Error: skill 参数必须是本回合由命令启动的 "${armed}"，收到 "${claimed}"。`)
+      if (armed === 'ros-review') return textResult('Error: /ros-review 只能写本轮评审报告。')
       if (armed === 'ros-save') return textResult('Error: /ros-save 只能保存交接。')
       if (isReadOnlySkill(armed)) {
         return textResult(`Error: ${armed} 是只读技能：这一回合只给建议，不写文件、不清退、不跑实验。要动手请另敲对应的 /ros-frame、/ros-prove 或 /ros-present。`)
@@ -1887,6 +1891,7 @@ export function registerResearchTools(host: {
       if (claimed !== armed) {
         return textResult(`Error: skill 参数必须是本回合由命令启动的 "${armed}"，收到 "${claimed}"。`)
       }
+      if (armed === 'ros-review') return textResult('Error: /ros-review 只能写本轮评审报告。')
       if (armed === 'ros-save') return textResult('Error: /ros-save 只能保存交接。')
       if (isReadOnlySkill(armed)) {
         return textResult(`Error: ${armed} 是只读技能：这一回合只给建议，不写文件、不清退、不跑实验。要动手请另敲对应的 /ros-frame、/ros-prove 或 /ros-present。`)
@@ -1965,6 +1970,7 @@ export function registerResearchTools(host: {
       if (armed === undefined) {
         return textResult('Error: 编译要在 /ros-present <要求> 里做：先敲命令开出写许可，再让 AI 编译。')
       }
+      if (armed === 'ros-review') return textResult('Error: /ros-review 只能写本轮评审报告。')
       if (armed === 'ros-save') return textResult('Error: /ros-save 只能保存交接。')
       if (isReadOnlySkill(armed)) {
         return textResult(`Error: ${armed} 是只读技能：这一回合只给建议，不写文件、不清退、不跑实验。要动手请另敲对应的 /ros-frame、/ros-prove 或 /ros-present。`)

@@ -9384,10 +9384,8 @@ async function auditProject(root, input) {
 * Two human actions, and only two: `passStage` (through a stage) and `backStage`
 * (roll it back after passing). A separate human action records a ruling.
 *
-* The single-plan invariant lives here: every contract artifact declares
-* `based_on_plan: <version>`, `plan.md` owns the version, and any artifact that
-* lags it is `stale`. A rollback bumps the version, which is how the debris of an
-* abandoned route becomes visible instead of surviving a gate it should not pass.
+* Only a substantive plan edit advances its version. Rollback changes stage.
+* Evidence retains its original version for provenance.
 */
 const STAGES = [
 	"frame",
@@ -12441,6 +12439,410 @@ async function requirements(target, name, input, ask, reviewed) {
 		!recorded && "要求表已更新，但账本写入失败，请核对后再操作。"
 	].filter(Boolean).join("\n");
 }
+// lib/types/policy/gate.js
+/**
+* The write gate.
+*
+* Registered on `tools/pre-execute`, which is the registry's allow/ask/deny
+* seam: a `deny` decision is monotonic (no later listener can turn it back into
+* permission) and the registry materializes it as `Error: <reason>` with
+* `isError: true`, so the model cannot mistake a refusal for success.
+*
+* The gate covers the two ordinary bypasses of the framework channel: a direct
+* file tool call (`write`, `edit`) and a shell command that writes the same
+* file. Shell coverage is heuristic — see the README limitations. It raises
+* the cost of an accidental bypass; it does not prove one is impossible.
+*/
+const FILE_TOOLS = /* @__PURE__ */ new Set(["write", "edit"]);
+const SHELL_TOOLS = /^(bash|pwsh|shell|terminal|exec|run_command)/;
+const ALLOW = { kind: "allow" };
+function deny(reason, code, target) {
+	return target === void 0 ? {
+		kind: "deny",
+		reason,
+		code
+	} : {
+		kind: "deny",
+		reason,
+		code,
+		target
+	};
+}
+function record(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
+}
+function stringField(source, ...names) {
+	for (const name of names) {
+		const value = source[name];
+		if (typeof value === "string" && value.trim() !== "") return value;
+	}
+}
+/**
+* Resolve symlinks in the longest existing prefix of a path.
+*
+* A gate that compares the lexical path misses `other/link/claims.yaml` where
+* `other/link -> ../claims`: the text never mentions `claims/`, the write does.
+* The nearest existing ancestor is enough, because a file that does not exist
+* cannot be a symlink.
+*/
+function canonicalTarget(absolute) {
+	let current = resolve(absolute);
+	const tail = [];
+	for (let depth = 0; depth < 64; depth += 1) try {
+		const real = realpathSync(current);
+		return tail.length === 0 ? real : join(real, ...tail.slice().reverse());
+	} catch {
+		const parent = dirname(current);
+		if (parent === current) return resolve(absolute);
+		tail.push(current.slice(parent.length + 1));
+		current = parent;
+	}
+	return resolve(absolute);
+}
+/** Verdict for one `write`/`edit` target: project surface plus workspace metadata. */
+function inspectPath(scope, absolute) {
+	const lexical = inspectLexical(scope, absolute);
+	if (lexical.kind === "deny") return lexical;
+	const canonical = canonicalTarget(absolute);
+	if (canonical === resolve(absolute)) return lexical;
+	return inspectLexical(scope, canonical);
+}
+/**
+* The project root a path *is*, or an ancestor of. The content patterns only
+* cover files inside a root, so `rm -rf .` in a project and `git reset --hard`
+* (no pathspec) would otherwise pass: they aim at the directory, not a member.
+*/
+function rootOrAncestor(roots, absolute) {
+	const target = resolve(absolute);
+	for (const root of roots) {
+		const canonical = resolve(root.root);
+		const rel = relative(target, canonical);
+		if (rel === "" || normalizeRel(rel) !== null) return root;
+	}
+}
+function inspectLexical(scope, absolute) {
+	if (scope.writeRoot && normalizeRel(relative(scope.writeRoot, absolute)) === null) return deny("实验写入目标必须在当前项目内。", "ROS_CONTROLLED_SHELL", absolute);
+	const whole = rootOrAncestor(scope.roots, absolute);
+	if (whole !== void 0) return deny(`受控面只能经框架写入：${whole.id}/（整个项目目录）\n请用 /<skill> 自然语言 发起，由 research_write_artifact 落盘。`, "ROS_CONTROLLED_SURFACE", absolute);
+	const workspaceRel = normalizeRel(relative(resolve(scope.workspacePath), resolve(absolute)));
+	if (workspaceRel !== null && isWorkspaceControlled(workspaceRel)) return deny(denialText(workspaceRel), "ROS_WORKSPACE_METADATA", absolute);
+	const verdict = classifyAgainst(scope.roots, absolute);
+	if (verdict.kind === "controlled") return deny(denialText(verdict.rel), "ROS_CONTROLLED_SURFACE", absolute);
+	return ALLOW;
+}
+/** Verbs whose every non-flag argument is written. */
+const WRITE_ALL_ARGS = /* @__PURE__ */ new Set([
+	"rm",
+	"rmdir",
+	"tee",
+	"truncate",
+	"touch",
+	"mkdir",
+	"chmod",
+	"chown",
+	"shred",
+	"unlink",
+	"link",
+	"mkfifo",
+	"setfacl",
+	"ln",
+	"remove-item",
+	"new-item",
+	"set-content",
+	"add-content",
+	"clear-content",
+	"out-file",
+	"rename-item",
+	"set-itemproperty",
+	"new-itemproperty"
+]);
+/** Verbs whose last argument is the destination. */
+const WRITE_LAST_ARG = /* @__PURE__ */ new Set([
+	"cp",
+	"rsync",
+	"install",
+	"scp",
+	"copy-item"
+]);
+/** Verbs that write both ends: the source is moved away, which is a deletion. */
+const WRITE_BOTH_ARGS = /* @__PURE__ */ new Set([
+	"mv",
+	"move-item",
+	"rename"
+]);
+/**
+* `git` subcommands that rewrite tracked files (or the whole worktree). Running
+* one of them inside a project root is the same act as editing the file, so it
+* needs the same permit. Read-only and index-only subcommands stay allowed.
+*/
+const GIT_WRITES_WORKTREE = /* @__PURE__ */ new Set([
+	"checkout",
+	"restore",
+	"reset",
+	"clean",
+	"stash",
+	"rm",
+	"mv",
+	"apply",
+	"am",
+	"cherry-pick",
+	"revert",
+	"merge",
+	"rebase",
+	"pull",
+	"switch",
+	"submodule",
+	"sparse-checkout"
+]);
+/** Verbs whose first argument is a script, not a path. */
+const SCRIPT_FIRST_ARG = /^(sed|awk|perl|ruby)$/;
+/** Verbs that only write with an in-place flag. */
+const IN_PLACE_VERBS = /^(sed|perl|ruby|python[0-9.]*|node)$/;
+const IN_PLACE_FLAG = /^-[A-Za-z]*i|^--in-place/;
+/** Split a command line into simple commands at pipes, lists and newlines. */
+function simpleCommands(command) {
+	return command.split(/\|\||&&|[|;\n]/).map((part) => tokenize(part)).filter((tokens) => tokens.length > 0);
+}
+/** Whitespace tokenizer that keeps quoted runs together and drops the quotes. */
+function tokenize(part) {
+	const tokens = [];
+	let current = "";
+	let quote = null;
+	let started = false;
+	for (const char of part) {
+		if (quote !== null) {
+			if (char === quote) quote = null;
+			else current += char;
+			continue;
+		}
+		if (char === "\"" || char === "'") {
+			quote = char;
+			started = true;
+			continue;
+		}
+		if (/\s/.test(char)) {
+			if (started || current !== "") tokens.push(current);
+			current = "";
+			started = false;
+			continue;
+		}
+		current += char;
+		started = true;
+	}
+	if (started || current !== "") tokens.push(current);
+	return tokens;
+}
+/** Strip leading env assignments and privilege wrappers to find the real verb. */
+function verbOf(tokens) {
+	let index = 0;
+	while (index < tokens.length) {
+		const token = tokens[index];
+		if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) {
+			index += 1;
+			continue;
+		}
+		if (token === "sudo" || token === "doas" || token === "env" || token === "command" || token === "time") {
+			index += 1;
+			continue;
+		}
+		break;
+	}
+	const verb = tokens[index];
+	if (verb === void 0) return void 0;
+	return {
+		verb: verb.split(/[\\/]/).pop() ?? verb,
+		rest: tokens.slice(index + 1)
+	};
+}
+/**
+* Drop input redirections: `< f`, `<<< x`, `0< f`. They name files that are
+* read, and treating them as write targets would refuse `tee out < in`.
+*/
+function withoutInputRedirects(tokens) {
+	const kept = [];
+	for (let index = 0; index < tokens.length; index += 1) {
+		const token = tokens[index];
+		if (/^\d?<{1,3}(.+)$/.exec(token) !== null) continue;
+		if (/^\d?<{1,3}$/.test(token)) {
+			index += 1;
+			continue;
+		}
+		kept.push(token);
+	}
+	return kept;
+}
+/** Redirect targets: `>f`, `>>f`, `1>f`, `2>>f`, `>/dev/null`. */
+function redirectTargets(tokens) {
+	const targets = [];
+	for (let index = 0; index < tokens.length; index += 1) {
+		const token = tokens[index];
+		const combined = /^\d?(>>?)([^>].*)$/.exec(token);
+		if (combined !== null) {
+			targets.push(combined[2]);
+			continue;
+		}
+		if (/^\d?>>?$/.test(token)) {
+			const next = tokens[index + 1];
+			if (next !== void 0) targets.push(next);
+		}
+	}
+	return targets;
+}
+function argumentsOf(rest) {
+	return rest.filter((token) => !token.startsWith("-"));
+}
+/** Write targets of one simple command, before any path resolution. */
+function segmentTargets(raw) {
+	const targets = [];
+	const tokens = withoutInputRedirects(raw);
+	targets.push(...redirectTargets(tokens));
+	const parsed = verbOf(tokens);
+	if (parsed === void 0) return targets;
+	const args = argumentsOf(parsed.rest);
+	if (WRITE_ALL_ARGS.has(parsed.verb.toLowerCase())) {
+		targets.push(...args);
+		return targets;
+	}
+	if (WRITE_LAST_ARG.has(parsed.verb.toLowerCase())) {
+		const last = args[args.length - 1];
+		if (last !== void 0) targets.push(last);
+		return targets;
+	}
+	if (WRITE_BOTH_ARGS.has(parsed.verb.toLowerCase())) {
+		targets.push(...args);
+		return targets;
+	}
+	if (parsed.verb.toLowerCase() === "find") {
+		if (parsed.rest.some((token) => token === "-delete")) targets.push(...args.filter((token) => !token.startsWith("-") && !token.startsWith("(") && !token.startsWith("!")));
+		return targets;
+	}
+	if (parsed.verb.toLowerCase() === "dd") {
+		for (const token of parsed.rest) if (token.startsWith("of=")) targets.push(token.slice(3));
+		return targets;
+	}
+	if (IN_PLACE_VERBS.test(parsed.verb) && parsed.rest.some((token) => IN_PLACE_FLAG.test(token))) targets.push(...SCRIPT_FIRST_ARG.test(parsed.verb) ? args.slice(1) : args);
+	if (parsed.verb === "git") {
+		let index = 0;
+		while (index < parsed.rest.length) {
+			const token = parsed.rest[index];
+			if (token === "-C" || token === "-c" || token === "--git-dir" || token === "--work-tree") {
+				index += 2;
+				continue;
+			}
+			if (token.startsWith("-")) {
+				index += 1;
+				continue;
+			}
+			break;
+		}
+		const sub = (parsed.rest[index] ?? "").toLowerCase();
+		if (sub !== "" && GIT_WRITES_WORKTREE.has(sub)) {
+			const paths = parsed.rest.slice(index + 1).filter((token) => !token.startsWith("-"));
+			if (paths.length === 0) targets.push(".");
+			else targets.push(...paths);
+		}
+	}
+	return targets;
+}
+/** The refusal when the target itself is unknown: this is not about a project. */
+function unresolvedText(token) {
+	return [`写操作的路径无法确定：${token}`, "它含变量、命令替换或 ~，框架不展开也不猜，所以拒绝；请把路径写成字面量，或先 echo 看它展开成什么。"].join("\n");
+}
+const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/;
+/**
+* A `NAME=value` token whose value is already final, or `undefined`.
+*
+* Refusing every variable would be safe but useless: `TARGET=out/; rm -rf
+* "$TARGET"` is decided entirely by the command text, and making the caller
+* rewrite it as a literal teaches the habit that actually causes accidents —
+* `rm -rf $DIR` with `DIR` empty. Values that still need expanding stay unknown.
+*/
+function literalAssignment(token) {
+	const match = ASSIGNMENT.exec(token);
+	if (match === null) return void 0;
+	const value = match[2];
+	if (value.startsWith("~") || value.includes("$") || value.includes("`")) return void 0;
+	return {
+		name: match[1],
+		value
+	};
+}
+/** Substitute `$NAME` / `${NAME}` from assignments seen earlier; `undefined` if any is unknown. */
+function expandAssignments(token, env) {
+	let out = "";
+	for (let index = 0; index < token.length; index += 1) {
+		const char = token[index];
+		if (char !== "$") {
+			out += char;
+			continue;
+		}
+		const rest = token.slice(index + 1);
+		const match = /^\{([A-Za-z_][A-Za-z0-9_]*)\}/.exec(rest) ?? /^([A-Za-z_][A-Za-z0-9_]*)/.exec(rest);
+		if (match === null) return void 0;
+		const value = env.get(match[1]);
+		if (value === void 0) return void 0;
+		out += value;
+		index += match[0].length;
+	}
+	return out;
+}
+/**
+* Resolve one shell path token the way the shell would. `undefined` means the
+* target is not statically known (an unset variable, command substitution, `~`),
+* which the gate refuses rather than guesses.
+*/
+function resolveShellPath(token, cwd, env) {
+	if (token.includes("\0")) return void 0;
+	if (token.startsWith("~") || token.includes("`")) return void 0;
+	const expanded = expandAssignments(token, env);
+	if (expanded === void 0) return void 0;
+	if (isAbsolute(expanded)) return resolve(expanded);
+	return resolve(cwd, expanded);
+}
+/** Inspect one tool call. Pure: the caller supplies the resolved scope. */
+function inspect(input) {
+	const args = record(input.args);
+	const workspacePath = resolve(input.scope.workspacePath);
+	if (FILE_TOOLS.has(input.name)) {
+		const raw = stringField(args, "file_path", "path");
+		if (raw === void 0) return ALLOW;
+		return inspectPath(input.scope, isAbsolute(raw) ? resolve(raw) : resolve(workspacePath, raw));
+	}
+	if (SHELL_TOOLS.test(input.name)) {
+		const command = stringField(args, "command", "cmd", "script");
+		if (command === void 0) return ALLOW;
+		const workdir = stringField(args, "workdir", "cwd", "dir");
+		let base = workdir === void 0 ? workspacePath : isAbsolute(workdir) ? resolve(workdir) : resolve(workspacePath, workdir);
+		const env = /* @__PURE__ */ new Map();
+		for (const segment of simpleCommands(command)) {
+			const parsed = verbOf(withoutInputRedirects(segment));
+			if (parsed?.verb === "cd") {
+				const destination = argumentsOf(parsed.rest)[0];
+				if (destination !== void 0) {
+					const resolved = resolveShellPath(destination, base, env);
+					if (resolved === void 0) return deny(unresolvedText(destination), "ROS_CONTROLLED_SHELL", destination);
+					base = resolved;
+				}
+			}
+			for (const target of segmentTargets(segment)) {
+				const absolute = resolveShellPath(target, base, env);
+				if (absolute === void 0) return deny(unresolvedText(target), "ROS_CONTROLLED_SHELL", target);
+				const verdict = inspectPath(input.scope, absolute);
+				if (verdict.kind === "deny") return {
+					...verdict,
+					code: "ROS_CONTROLLED_SHELL",
+					target: absolute
+				};
+			}
+			for (const token of segment) {
+				const assignment = literalAssignment(token);
+				if (assignment !== void 0) env.set(assignment.name, assignment.value);
+			}
+		}
+		return ALLOW;
+	}
+	return ALLOW;
+}
 // lib/types/kernel/identity.js
 /**
 * Project identity: the one place a project id is allowed to change.
@@ -13198,7 +13600,7 @@ async function previewProjectRepairs(root) {
 	if (!await existsFile(resolve(root, "lessons/lessons.yaml"))) {
 		if (await existsFile(resolve(root, "rejections/rejections.yaml"))) {
 			const read = await readLessons(root);
-			actions.push(`lessons/lessons.yaml：从旧否决账迁移 ${String(read.lessons.length)} 条（旧文件随后删除）`);
+			actions.push(`lessons/lessons.yaml：从旧否决账迁移 ${String(read.lessons.length)} 条（保留原件）`);
 		} else actions.push("lessons/lessons.yaml：按模板建空账");
 	}
 	if (!await existsFile(resolve(root, "rulings/rulings.yaml"))) actions.push("rulings/rulings.yaml：按模板建空账");
@@ -13207,12 +13609,16 @@ async function previewProjectRepairs(root) {
 		actions
 	};
 }
-async function migrateLessons(root, project) {
+async function migrateLessons(root, project, preview = false) {
 	const target = resolve(root, LESSONS_PATH);
 	if (await existsFile(target)) return void 0;
 	const legacy = resolve(root, LEGACY_REJECTIONS_PATH);
 	if (!await existsFile(legacy)) return void 0;
-	const entries = (await readLessons(root)).lessons.map((lesson) => ({
+	const read = await readLessons(root);
+	const original = load(await readFile(legacy, "utf8"));
+	if (!read.legacy || read.parseErrors || !Array.isArray(original?.rejections) || original.rejections.length !== read.lessons.length) throw Error("旧否决账有无法识别的记录，已保留原件，未生成教训账。");
+	if (preview) return;
+	const entries = read.lessons.map((lesson) => ({
 		id: lesson.id,
 		route: lesson.route,
 		why: lesson.why,
@@ -13227,14 +13633,57 @@ async function migrateLessons(root, project) {
 		version: 1,
 		project,
 		lessons: entries
-	}, { lineWidth: 120 }), "utf8");
-	await rm(legacy, { force: true });
-	await rm(dirname(legacy), {
-		recursive: true,
-		force: true
-	}).catch(() => void 0);
+	}, { lineWidth: 120 }), {
+		encoding: "utf8",
+		flag: "wx"
+	});
 	const debt = entries.filter((entry) => entry.cite === "").length;
-	return `${LESSONS_PATH}：从旧否决账搬来 ${String(entries.length)} 条（旧文件已删）${debt === 0 ? "" : `；其中 ${String(debt)} 条没有 cite，要补上它死于哪份证据`}`;
+	return `${LESSONS_PATH}：从旧否决账复制 ${String(entries.length)} 条（保留原件）${debt === 0 ? "" : `；其中 ${String(debt)} 条没有 cite，要补上它死于哪份证据`}`;
+}
+async function adaptProject(root, entry) {
+	if (entry.lifecycle !== "active" || entry.archived) throw Error("请先核对项目接管状态。");
+	const files = [
+		"project.yaml",
+		"README.md",
+		OTHER_INDEX,
+		OTHER_README,
+		RULINGS_PATH,
+		LESSONS_PATH,
+		LEGACY_REJECTIONS_PATH,
+		"ledger/events.jsonl"
+	];
+	const missing = [];
+	for (const name of [...SCAFFOLD_DIRS, ...files]) {
+		const path = resolve(root, name);
+		const info = await lstat(path).catch((e) => {
+			if (e.code !== "ENOENT") throw e;
+			return null;
+		});
+		if (canonicalTarget(path) !== path || info && (info.isSymbolicLink() || (files.includes(name) ? !info.isFile() || info.nlink !== 1 : !info.isDirectory()))) throw Error("适配已停止，请核对路径 " + name);
+		if (!info && name !== "rejections/rejections.yaml" && name !== "ledger/events.jsonl") missing.push(name);
+	}
+	const meta = await readProjectYaml(root);
+	const stage = typeof meta?.stage === "string" ? normalizeStage(meta.stage) : void 0;
+	if (!stage || meta?.id !== entry.id) throw Error("项目编号或阶段不明，未适配。请先核对 project.yaml。");
+	const status = entry.id + " · " + STAGE_LABELS[stage] + " · /" + STAGE_SKILLS[stage];
+	if (!missing.length && meta.stage === stage) return {
+		kind: "success",
+		text: status + "。结构已兼容，无需重建。"
+	};
+	if (missing.includes("lessons/lessons.yaml")) await migrateLessons(root, entry.id, true);
+	const result = await repairProjectFiles(root, entry.id, entry.title ?? entry.id);
+	if (result.after.length) throw Error("仍缺少 " + result.after.join("、") + "。请核对已完成的修复。");
+	const changes = [...missing, ...result.migration];
+	await appendEvent(root, {
+		type: "project.adapt",
+		actor: "human",
+		project: entry.id,
+		data: { changes }
+	});
+	return {
+		kind: "success",
+		text: status + "。已适配 " + changes.join("、") + "。未改研究正文或推进阶段。"
+	};
 }
 /**
 * Artifacts whose last write was judged by a card that has since changed.
@@ -13286,7 +13735,7 @@ const navigation = [
 	"日常会话　只读接手 /ros-session　讨论下一步 /ros-next　保存交接 /ros-save",
 	"研究者要求　查看 /ros-rule　新增 /ros-add-rule　修改 /ros-edit-rule　撤回 /ros-drop-rule",
 	"阶段　推进 /ros-pass　回退 /ros-back",
-	"项目　列表 /ros-project　切换 /ros-use　新建 /ros-new　接管 /ros-adopt　整理 /ros-rebuild",
+	"项目　列表 /ros-project　切换 /ros-use　新建 /ros-new　接管 /ros-adopt　更新后 /ros-rebuild 适配",
 	"管理　改名 /ros-rename　搬迁 /ros-move　删除 /ros-remove　体检 /ros-doctor　暂停 /ros-disable　恢复 /ros-enable"
 ].join("\n");
 function questions(invocation) {
@@ -13459,7 +13908,7 @@ function registerCommands(registry, host) {
 	* read: structure, stage name, plan skeleton, legacy ledgers, the gate and the
 	* audit.
 	*/
-	disposers.push(registry.register({
+	const doctorCommand = {
 		name: "ros-doctor",
 		description: "体检（只查不改）：骨架缺什么、旧阶段名与旧账会怎么迁、门禁缺什么、哪些产物待重签、哪些证据基于旧版方案。要修复请用 /ros-rebuild。",
 		async handler(invocation) {
@@ -13517,7 +13966,8 @@ function registerCommands(registry, host) {
 				text: lines.join("\n")
 			};
 		}
-	}));
+	};
+	disposers.push(registry.register(doctorCommand));
 	/**
 	* Pause and resume are one file, so both are one keystroke and neither needs a
 	* restart: the gate and the prompt provider read the marker on every call.
@@ -14470,6 +14920,23 @@ function registerCommands(registry, host) {
 					};
 					const display = (entry.title || entry.id) + "\n" + root;
 					if (name === "ros-rebuild") {
+						if (arg === "适配") {
+							await checkTarget();
+							const update = await adaptProject(root, entry);
+							await checkTarget();
+							const report = await doctorCommand.handler({
+								...invocation,
+								rawInput: ""
+							});
+							return {
+								...report,
+								text: [
+									update.text,
+									"适配后复查",
+									report.text
+								].join("\n")
+							};
+						}
 						const preview = await rebuildProject(host, invocation, entry.id + " --preview");
 						if (preview.kind === "error" || !invocation.ask || /仅看|预览|只读|preview/i.test(arg)) return preview;
 						const choice = await ask(display + "\n" + preview.text, [
@@ -14503,410 +14970,6 @@ function registerCommands(registry, host) {
 		}));
 	}
 	return disposers;
-}
-// lib/types/policy/gate.js
-/**
-* The write gate.
-*
-* Registered on `tools/pre-execute`, which is the registry's allow/ask/deny
-* seam: a `deny` decision is monotonic (no later listener can turn it back into
-* permission) and the registry materializes it as `Error: <reason>` with
-* `isError: true`, so the model cannot mistake a refusal for success.
-*
-* The gate covers the two ordinary bypasses of the framework channel: a direct
-* file tool call (`write`, `edit`) and a shell command that writes the same
-* file. Shell coverage is heuristic — see the README limitations. It raises
-* the cost of an accidental bypass; it does not prove one is impossible.
-*/
-const FILE_TOOLS = /* @__PURE__ */ new Set(["write", "edit"]);
-const SHELL_TOOLS = /^(bash|pwsh|shell|terminal|exec|run_command)/;
-const ALLOW = { kind: "allow" };
-function deny(reason, code, target) {
-	return target === void 0 ? {
-		kind: "deny",
-		reason,
-		code
-	} : {
-		kind: "deny",
-		reason,
-		code,
-		target
-	};
-}
-function record(value) {
-	return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
-}
-function stringField(source, ...names) {
-	for (const name of names) {
-		const value = source[name];
-		if (typeof value === "string" && value.trim() !== "") return value;
-	}
-}
-/**
-* Resolve symlinks in the longest existing prefix of a path.
-*
-* A gate that compares the lexical path misses `other/link/claims.yaml` where
-* `other/link -> ../claims`: the text never mentions `claims/`, the write does.
-* The nearest existing ancestor is enough, because a file that does not exist
-* cannot be a symlink.
-*/
-function canonicalTarget(absolute) {
-	let current = resolve(absolute);
-	const tail = [];
-	for (let depth = 0; depth < 64; depth += 1) try {
-		const real = realpathSync(current);
-		return tail.length === 0 ? real : join(real, ...tail.slice().reverse());
-	} catch {
-		const parent = dirname(current);
-		if (parent === current) return resolve(absolute);
-		tail.push(current.slice(parent.length + 1));
-		current = parent;
-	}
-	return resolve(absolute);
-}
-/** Verdict for one `write`/`edit` target: project surface plus workspace metadata. */
-function inspectPath(scope, absolute) {
-	const lexical = inspectLexical(scope, absolute);
-	if (lexical.kind === "deny") return lexical;
-	const canonical = canonicalTarget(absolute);
-	if (canonical === resolve(absolute)) return lexical;
-	return inspectLexical(scope, canonical);
-}
-/**
-* The project root a path *is*, or an ancestor of. The content patterns only
-* cover files inside a root, so `rm -rf .` in a project and `git reset --hard`
-* (no pathspec) would otherwise pass: they aim at the directory, not a member.
-*/
-function rootOrAncestor(roots, absolute) {
-	const target = resolve(absolute);
-	for (const root of roots) {
-		const canonical = resolve(root.root);
-		const rel = relative(target, canonical);
-		if (rel === "" || normalizeRel(rel) !== null) return root;
-	}
-}
-function inspectLexical(scope, absolute) {
-	if (scope.writeRoot && normalizeRel(relative(scope.writeRoot, absolute)) === null) return deny("实验写入目标必须在当前项目内。", "ROS_CONTROLLED_SHELL", absolute);
-	const whole = rootOrAncestor(scope.roots, absolute);
-	if (whole !== void 0) return deny(`受控面只能经框架写入：${whole.id}/（整个项目目录）\n请用 /<skill> 自然语言 发起，由 research_write_artifact 落盘。`, "ROS_CONTROLLED_SURFACE", absolute);
-	const workspaceRel = normalizeRel(relative(resolve(scope.workspacePath), resolve(absolute)));
-	if (workspaceRel !== null && isWorkspaceControlled(workspaceRel)) return deny(denialText(workspaceRel), "ROS_WORKSPACE_METADATA", absolute);
-	const verdict = classifyAgainst(scope.roots, absolute);
-	if (verdict.kind === "controlled") return deny(denialText(verdict.rel), "ROS_CONTROLLED_SURFACE", absolute);
-	return ALLOW;
-}
-/** Verbs whose every non-flag argument is written. */
-const WRITE_ALL_ARGS = /* @__PURE__ */ new Set([
-	"rm",
-	"rmdir",
-	"tee",
-	"truncate",
-	"touch",
-	"mkdir",
-	"chmod",
-	"chown",
-	"shred",
-	"unlink",
-	"link",
-	"mkfifo",
-	"setfacl",
-	"ln",
-	"remove-item",
-	"new-item",
-	"set-content",
-	"add-content",
-	"clear-content",
-	"out-file",
-	"rename-item",
-	"set-itemproperty",
-	"new-itemproperty"
-]);
-/** Verbs whose last argument is the destination. */
-const WRITE_LAST_ARG = /* @__PURE__ */ new Set([
-	"cp",
-	"rsync",
-	"install",
-	"scp",
-	"copy-item"
-]);
-/** Verbs that write both ends: the source is moved away, which is a deletion. */
-const WRITE_BOTH_ARGS = /* @__PURE__ */ new Set([
-	"mv",
-	"move-item",
-	"rename"
-]);
-/**
-* `git` subcommands that rewrite tracked files (or the whole worktree). Running
-* one of them inside a project root is the same act as editing the file, so it
-* needs the same permit. Read-only and index-only subcommands stay allowed.
-*/
-const GIT_WRITES_WORKTREE = /* @__PURE__ */ new Set([
-	"checkout",
-	"restore",
-	"reset",
-	"clean",
-	"stash",
-	"rm",
-	"mv",
-	"apply",
-	"am",
-	"cherry-pick",
-	"revert",
-	"merge",
-	"rebase",
-	"pull",
-	"switch",
-	"submodule",
-	"sparse-checkout"
-]);
-/** Verbs whose first argument is a script, not a path. */
-const SCRIPT_FIRST_ARG = /^(sed|awk|perl|ruby)$/;
-/** Verbs that only write with an in-place flag. */
-const IN_PLACE_VERBS = /^(sed|perl|ruby|python[0-9.]*|node)$/;
-const IN_PLACE_FLAG = /^-[A-Za-z]*i|^--in-place/;
-/** Split a command line into simple commands at pipes, lists and newlines. */
-function simpleCommands(command) {
-	return command.split(/\|\||&&|[|;\n]/).map((part) => tokenize(part)).filter((tokens) => tokens.length > 0);
-}
-/** Whitespace tokenizer that keeps quoted runs together and drops the quotes. */
-function tokenize(part) {
-	const tokens = [];
-	let current = "";
-	let quote = null;
-	let started = false;
-	for (const char of part) {
-		if (quote !== null) {
-			if (char === quote) quote = null;
-			else current += char;
-			continue;
-		}
-		if (char === "\"" || char === "'") {
-			quote = char;
-			started = true;
-			continue;
-		}
-		if (/\s/.test(char)) {
-			if (started || current !== "") tokens.push(current);
-			current = "";
-			started = false;
-			continue;
-		}
-		current += char;
-		started = true;
-	}
-	if (started || current !== "") tokens.push(current);
-	return tokens;
-}
-/** Strip leading env assignments and privilege wrappers to find the real verb. */
-function verbOf(tokens) {
-	let index = 0;
-	while (index < tokens.length) {
-		const token = tokens[index];
-		if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) {
-			index += 1;
-			continue;
-		}
-		if (token === "sudo" || token === "doas" || token === "env" || token === "command" || token === "time") {
-			index += 1;
-			continue;
-		}
-		break;
-	}
-	const verb = tokens[index];
-	if (verb === void 0) return void 0;
-	return {
-		verb: verb.split(/[\\/]/).pop() ?? verb,
-		rest: tokens.slice(index + 1)
-	};
-}
-/**
-* Drop input redirections: `< f`, `<<< x`, `0< f`. They name files that are
-* read, and treating them as write targets would refuse `tee out < in`.
-*/
-function withoutInputRedirects(tokens) {
-	const kept = [];
-	for (let index = 0; index < tokens.length; index += 1) {
-		const token = tokens[index];
-		if (/^\d?<{1,3}(.+)$/.exec(token) !== null) continue;
-		if (/^\d?<{1,3}$/.test(token)) {
-			index += 1;
-			continue;
-		}
-		kept.push(token);
-	}
-	return kept;
-}
-/** Redirect targets: `>f`, `>>f`, `1>f`, `2>>f`, `>/dev/null`. */
-function redirectTargets(tokens) {
-	const targets = [];
-	for (let index = 0; index < tokens.length; index += 1) {
-		const token = tokens[index];
-		const combined = /^\d?(>>?)([^>].*)$/.exec(token);
-		if (combined !== null) {
-			targets.push(combined[2]);
-			continue;
-		}
-		if (/^\d?>>?$/.test(token)) {
-			const next = tokens[index + 1];
-			if (next !== void 0) targets.push(next);
-		}
-	}
-	return targets;
-}
-function argumentsOf(rest) {
-	return rest.filter((token) => !token.startsWith("-"));
-}
-/** Write targets of one simple command, before any path resolution. */
-function segmentTargets(raw) {
-	const targets = [];
-	const tokens = withoutInputRedirects(raw);
-	targets.push(...redirectTargets(tokens));
-	const parsed = verbOf(tokens);
-	if (parsed === void 0) return targets;
-	const args = argumentsOf(parsed.rest);
-	if (WRITE_ALL_ARGS.has(parsed.verb.toLowerCase())) {
-		targets.push(...args);
-		return targets;
-	}
-	if (WRITE_LAST_ARG.has(parsed.verb.toLowerCase())) {
-		const last = args[args.length - 1];
-		if (last !== void 0) targets.push(last);
-		return targets;
-	}
-	if (WRITE_BOTH_ARGS.has(parsed.verb.toLowerCase())) {
-		targets.push(...args);
-		return targets;
-	}
-	if (parsed.verb.toLowerCase() === "find") {
-		if (parsed.rest.some((token) => token === "-delete")) targets.push(...args.filter((token) => !token.startsWith("-") && !token.startsWith("(") && !token.startsWith("!")));
-		return targets;
-	}
-	if (parsed.verb.toLowerCase() === "dd") {
-		for (const token of parsed.rest) if (token.startsWith("of=")) targets.push(token.slice(3));
-		return targets;
-	}
-	if (IN_PLACE_VERBS.test(parsed.verb) && parsed.rest.some((token) => IN_PLACE_FLAG.test(token))) targets.push(...SCRIPT_FIRST_ARG.test(parsed.verb) ? args.slice(1) : args);
-	if (parsed.verb === "git") {
-		let index = 0;
-		while (index < parsed.rest.length) {
-			const token = parsed.rest[index];
-			if (token === "-C" || token === "-c" || token === "--git-dir" || token === "--work-tree") {
-				index += 2;
-				continue;
-			}
-			if (token.startsWith("-")) {
-				index += 1;
-				continue;
-			}
-			break;
-		}
-		const sub = (parsed.rest[index] ?? "").toLowerCase();
-		if (sub !== "" && GIT_WRITES_WORKTREE.has(sub)) {
-			const paths = parsed.rest.slice(index + 1).filter((token) => !token.startsWith("-"));
-			if (paths.length === 0) targets.push(".");
-			else targets.push(...paths);
-		}
-	}
-	return targets;
-}
-/** The refusal when the target itself is unknown: this is not about a project. */
-function unresolvedText(token) {
-	return [`写操作的路径无法确定：${token}`, "它含变量、命令替换或 ~，框架不展开也不猜，所以拒绝；请把路径写成字面量，或先 echo 看它展开成什么。"].join("\n");
-}
-const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/;
-/**
-* A `NAME=value` token whose value is already final, or `undefined`.
-*
-* Refusing every variable would be safe but useless: `TARGET=out/; rm -rf
-* "$TARGET"` is decided entirely by the command text, and making the caller
-* rewrite it as a literal teaches the habit that actually causes accidents —
-* `rm -rf $DIR` with `DIR` empty. Values that still need expanding stay unknown.
-*/
-function literalAssignment(token) {
-	const match = ASSIGNMENT.exec(token);
-	if (match === null) return void 0;
-	const value = match[2];
-	if (value.startsWith("~") || value.includes("$") || value.includes("`")) return void 0;
-	return {
-		name: match[1],
-		value
-	};
-}
-/** Substitute `$NAME` / `${NAME}` from assignments seen earlier; `undefined` if any is unknown. */
-function expandAssignments(token, env) {
-	let out = "";
-	for (let index = 0; index < token.length; index += 1) {
-		const char = token[index];
-		if (char !== "$") {
-			out += char;
-			continue;
-		}
-		const rest = token.slice(index + 1);
-		const match = /^\{([A-Za-z_][A-Za-z0-9_]*)\}/.exec(rest) ?? /^([A-Za-z_][A-Za-z0-9_]*)/.exec(rest);
-		if (match === null) return void 0;
-		const value = env.get(match[1]);
-		if (value === void 0) return void 0;
-		out += value;
-		index += match[0].length;
-	}
-	return out;
-}
-/**
-* Resolve one shell path token the way the shell would. `undefined` means the
-* target is not statically known (an unset variable, command substitution, `~`),
-* which the gate refuses rather than guesses.
-*/
-function resolveShellPath(token, cwd, env) {
-	if (token.includes("\0")) return void 0;
-	if (token.startsWith("~") || token.includes("`")) return void 0;
-	const expanded = expandAssignments(token, env);
-	if (expanded === void 0) return void 0;
-	if (isAbsolute(expanded)) return resolve(expanded);
-	return resolve(cwd, expanded);
-}
-/** Inspect one tool call. Pure: the caller supplies the resolved scope. */
-function inspect(input) {
-	const args = record(input.args);
-	const workspacePath = resolve(input.scope.workspacePath);
-	if (FILE_TOOLS.has(input.name)) {
-		const raw = stringField(args, "file_path", "path");
-		if (raw === void 0) return ALLOW;
-		return inspectPath(input.scope, isAbsolute(raw) ? resolve(raw) : resolve(workspacePath, raw));
-	}
-	if (SHELL_TOOLS.test(input.name)) {
-		const command = stringField(args, "command", "cmd", "script");
-		if (command === void 0) return ALLOW;
-		const workdir = stringField(args, "workdir", "cwd", "dir");
-		let base = workdir === void 0 ? workspacePath : isAbsolute(workdir) ? resolve(workdir) : resolve(workspacePath, workdir);
-		const env = /* @__PURE__ */ new Map();
-		for (const segment of simpleCommands(command)) {
-			const parsed = verbOf(withoutInputRedirects(segment));
-			if (parsed?.verb === "cd") {
-				const destination = argumentsOf(parsed.rest)[0];
-				if (destination !== void 0) {
-					const resolved = resolveShellPath(destination, base, env);
-					if (resolved === void 0) return deny(unresolvedText(destination), "ROS_CONTROLLED_SHELL", destination);
-					base = resolved;
-				}
-			}
-			for (const target of segmentTargets(segment)) {
-				const absolute = resolveShellPath(target, base, env);
-				if (absolute === void 0) return deny(unresolvedText(target), "ROS_CONTROLLED_SHELL", target);
-				const verdict = inspectPath(input.scope, absolute);
-				if (verdict.kind === "deny") return {
-					...verdict,
-					code: "ROS_CONTROLLED_SHELL",
-					target: absolute
-				};
-			}
-			for (const token of segment) {
-				const assignment = literalAssignment(token);
-				if (assignment !== void 0) env.set(assignment.name, assignment.value);
-			}
-		}
-		return ALLOW;
-	}
-	return ALLOW;
 }
 // lib/types/index.js
 /**
@@ -15362,6 +15425,7 @@ function registerResearchTools(host) {
 			if (args.use_draft === true && (authority !== "maintain" || armed !== "ros-rebuild" || args.schema !== void 0)) return textResult("Error: 迁移草稿仅供人启动的 ros-rebuild 维护回合，格式由路径决定。");
 			if (given.length + Number(args.use_draft === true) !== 1 || args.use_draft === true && (args.source !== void 0 || args.content !== void 0)) return textResult("Error: content 与 source 必须且只能给一个：content 直接写正文，source 复制已有的全文（编号、路径、目录或一列）。");
 			const declared = typeof args.path === "string" ? args.path.trim() : "";
+			if (armed === "ros-review" && (!/^reviews\/[^/]+\/review\.md$/.test(declared) || args.source !== void 0)) return textResult("Error: /ros-review 只能写本轮评审报告。");
 			if (armed === "ros-save" && (declared !== "handoff.md" || args.source !== void 0 || args.use_draft)) return textResult("Error: /ros-save 只能写本次交接 handoff.md。");
 			if (currentPermit(host.sessionId())?.rewriteOnly) {
 				if (args.source !== void 0 || args.schema !== void 0 || !/^(?:plan\.md|handoff\.md|claims\/claims\.yaml|literature\/(?:survey|novelty)\.md|paper\/main\.tex)$/.test(declared)) return textResult("Error: 整理回合只改已有的方案、交接、主张、调研、查新和论文正文。实验与裁决保留原件。");
@@ -15577,6 +15641,7 @@ function registerResearchTools(host) {
 			if (armed === void 0) return textResult("Error: 清退需要一个活动 skill：请先输入 /ros-<stage> <自然语言>，例如 /ros-frame 把走不通的那条路线清掉。");
 			const claimed = typeof args.skill === "string" ? args.skill.trim() : "";
 			if (claimed !== armed) return textResult(`Error: skill 参数必须是本回合由命令启动的 "${armed}"，收到 "${claimed}"。`);
+			if (armed === "ros-review") return textResult("Error: /ros-review 只能写本轮评审报告。");
 			if (armed === "ros-save") return textResult("Error: /ros-save 只能保存交接。");
 			if (isReadOnlySkill(armed)) return textResult(`Error: ${armed} 是只读技能：这一回合只给建议，不写文件、不清退、不跑实验。要动手请另敲对应的 /ros-frame、/ros-prove 或 /ros-present。`);
 			const context = await host.target(args);
@@ -15778,6 +15843,7 @@ function registerResearchTools(host) {
 			if (armed === void 0) return textResult("Error: 写图需要一个活动 skill：请先输入 /ros-<stage> <自然语言>，例如 /ros-present 画主图。");
 			const claimed = typeof args.skill === "string" ? args.skill.trim() : "";
 			if (claimed !== armed) return textResult(`Error: skill 参数必须是本回合由命令启动的 "${armed}"，收到 "${claimed}"。`);
+			if (armed === "ros-review") return textResult("Error: /ros-review 只能写本轮评审报告。");
 			if (armed === "ros-save") return textResult("Error: /ros-save 只能保存交接。");
 			if (isReadOnlySkill(armed)) return textResult(`Error: ${armed} 是只读技能：这一回合只给建议，不写文件、不清退、不跑实验。要动手请另敲对应的 /ros-frame、/ros-prove 或 /ros-present。`);
 			const context = await host.target(args);
@@ -15878,6 +15944,7 @@ function registerResearchTools(host) {
 			if (armed === void 0) return textResult("Error: 跑实验要在 /ros-<stage> <要求> 里做：先敲命令开出许可，再让 AI 跑。");
 			const claimed = typeof args.skill === "string" ? args.skill.trim() : "";
 			if (claimed !== armed) return textResult(`Error: skill 参数必须是本回合由命令启动的 "${armed}"，收到 "${claimed}"。`);
+			if (armed === "ros-review") return textResult("Error: /ros-review 只能写本轮评审报告。");
 			if (armed === "ros-save") return textResult("Error: /ros-save 只能保存交接。");
 			if (isReadOnlySkill(armed)) return textResult(`Error: ${armed} 是只读技能：这一回合只给建议，不写文件、不清退、不跑实验。要动手请另敲对应的 /ros-frame、/ros-prove 或 /ros-present。`);
 			const context = await host.target(args);
@@ -15965,6 +16032,7 @@ function registerResearchTools(host) {
 			const session = host.sessionId();
 			const armed = current(session);
 			if (armed === void 0) return textResult("Error: 编译要在 /ros-present <要求> 里做：先敲命令开出写许可，再让 AI 编译。");
+			if (armed === "ros-review") return textResult("Error: /ros-review 只能写本轮评审报告。");
 			if (armed === "ros-save") return textResult("Error: /ros-save 只能保存交接。");
 			if (isReadOnlySkill(armed)) return textResult(`Error: ${armed} 是只读技能：这一回合只给建议，不写文件、不清退、不跑实验。要动手请另敲对应的 /ros-frame、/ros-prove 或 /ros-present。`);
 			const context = await host.target(args);
@@ -16119,6 +16187,12 @@ const readers = /* @__PURE__ */ new Set([
 	"research_gate",
 	"research_arxiv"
 ]);
+function skillHint(message) {
+	const name = /^[\/／]?(ros(?:-[a-z]+)*)(?=\s|$)/.exec(message.trim())?.[1];
+	if (!name || name === "ros-enable" || name === "ros-disable" || !COMMAND_NAMES.some((n) => n === name)) return;
+	const path = resolve(import.meta.dirname, "../skills", name, "SKILL.md");
+	return "Research OS 会话入口 " + name + "。先读 " + path + "，按该技能处理本条任务。询问用法、引用示例或范围不明时只读。决定默认用 proposal 文字确认。不得调用系统窗口、外部程序或其他通道收集决定。";
+}
 async function locate(root) {
 	for (let path = root;; path = dirname(path)) {
 		const read = await readRegistry(path);
@@ -16250,6 +16324,7 @@ async function runHost(directory, action, input, ask, emit, signal, review) {
 			signal,
 			reviewed,
 			...action === "human" ? { ask: async (message, choices) => {
+				if (review) throw Error("本次预览未包含所需决定，已停止，未打开表单。");
 				await check();
 				const answer = await ask(message, { choices });
 				await check();
@@ -16304,6 +16379,10 @@ async function runHost(directory, action, input, ask, emit, signal, review) {
 	if (!batch) throw Error("用法：tools、doctor、preview、research_gate、submit 或 human");
 	const { calls } = batch;
 	const line = batch.command === "/ros-rebuild 改写" ? rebuild + " --rewrite" : batch.command === "/ros-rebuild 整理" ? rebuild : batch.command;
+	if (line === "/ros-rebuild 适配" && !calls.length) {
+		await check();
+		return command("/ros-rebuild 适配");
+	}
 	if (line === "/ros-rebuild 修复" && !calls.length) {
 		await check();
 		return command(rebuild + " --repair");
@@ -16332,6 +16411,7 @@ async function runHost(directory, action, input, ask, emit, signal, review) {
 			checkPath(path);
 		}
 		if (maintenance && c.tool !== "research_write_artifact") throw Error("迁移仅允许整理文件。");
+		if (skill === "ros-review" && (c.tool !== "research_write_artifact" || !/^reviews\/[^/]+\/review\.md$/.test(String(c.args.path)) || c.args.source !== void 0)) throw Error("评审只允许写 reviews/<轮次>/review.md。");
 		if (rewrite && (c.args.source !== void 0 || !/^(plan\.md|handoff\.md|claims\/claims\.yaml|literature\/(survey|novelty)\.md|paper\/main\.tex)$/.test(String(c.args.path)))) throw Error("整理仅改写现有文稿，证据与实验保留原件。");
 		if (c.args.use_draft) {
 			if (!rewrite) throw Error("草稿导入需要 --rewrite");
@@ -16411,7 +16491,7 @@ const tools = [{
 	}
 }, {
 	name: "research_decide",
-	description: "研究者显式发起后，用 proposal 提交候选内容。默认将返回的预览原样作为完整回复，等本人下一条消息确认。本人要求点击确认时使用 form。未传 proposal 时打开手填表单。禁止代确认或自动重试。",
+	description: "研究者显式发起后，传 proposal。默认文字确认，将返回的预览原样作为完整回复，等本人下一条消息确认。仅本人明确要求点击或手填时传 confirmation=form。禁止代确认、自动重试或另开确认通道。",
 	inputSchema: {
 		type: "object",
 		additionalProperties: false,
@@ -16450,7 +16530,7 @@ async function serve() {
 	let pending;
 	const ask = async (message, field) => {
 		controller.signal.throwIfAborted();
-		if (!forms) throw Error("当前会话不支持研究者决定表单。未修改项目。请在支持 MCP 表单的 Codex 主会话中操作，或由本人使用 DSH 会话命令。");
+		if (!forms) throw Error("当前会话不支持研究者决定表单。本次已停止，未修改项目。");
 		const properties = field ? { choice: {
 			type: "string",
 			title: field.choices ? "请选择" : "请填写",
@@ -16506,7 +16586,7 @@ async function serve() {
 		}
 		const answer = reply.result;
 		if (answer?.action === "cancel") throw Error("会话返回 cancel" + timing + "，本次操作已停止。未修改项目。");
-		if (answer?.action === "decline") throw Error("会话返回 decline" + timing + "，未收到研究者决定。未修改项目。此回执无法区分本人拒绝与宿主自动拒绝。若未见表单，请在 Codex 主会话选择按需审批（on-request）并允许 MCP 表单。等待本人明确要求后再发起。也可由本人在 DSH 会话中操作。");
+		if (answer?.action === "decline") throw Error("会话返回 decline" + timing + "，未收到研究者决定。未修改项目。此回执无法区分本人拒绝与宿主自动拒绝。本次已停止，不重试。");
 		if (answer?.action !== "accept" || typeof answer.content?.choice !== "string") throw Error("研究者决定表单没有返回有效答复。未修改项目。");
 		const { choice, note } = answer.content;
 		if (note !== void 0 && typeof note !== "string") throw Error("原文栏格式无效，未修改项目。");
@@ -16541,6 +16621,13 @@ async function serve() {
 				additionalContext: message
 			} } : {})
 		}] });
+		if (args.event === "UserPromptSubmit" && typeof args.message === "string") {
+			const hint = skillHint(args.message);
+			if (hint) {
+				drafts.delete(thread);
+				return sendHook(hint);
+			}
+		}
 		if (!draft) return sendHook();
 		drafts.delete(thread);
 		if (Date.now() > draft.expires || typeof args.cwd !== "string" || !isAbsolute(args.cwd) || ![draft.directory, draft.workspace].includes(resolve(args.cwd)) || typeof args.turn !== "string" || !args.turn) return sendHook();
@@ -16581,7 +16668,8 @@ async function serve() {
 			const decision = tool.name === "research_decide";
 			if (thread) drafts.delete(thread);
 			for (const [key, draft] of drafts) if (draft.expires < Date.now()) drafts.delete(key);
-			if (args.confirmation !== void 0 && (!args.proposal || !["chat", "form"].includes(String(args.confirmation)))) throw Error("请先提供候选内容和有效确认方式。");
+			if (decision && args.proposal === void 0 && args.confirmation !== "form") throw Error("请用 proposal 提交候选内容，默认在会话中用文字确认。未打开表单，未修改项目。");
+			if (args.confirmation !== void 0 && args.confirmation !== "chat" && args.confirmation !== "form") throw Error("请先提供候选内容和有效确认方式。");
 			const input = decision ? "" : JSON.stringify({
 				command: args.command,
 				calls: args.calls

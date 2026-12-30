@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline'
 import { isAbsolute, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { runHost } from './host.js'
+import { runHost, skillHint } from './host.js'
 import { proposalSchema } from './proposal.js'
 
 export type AskDecision = (message:string, field?:{choices?:string[]})=>Promise<string | null>
@@ -23,7 +23,7 @@ const tools = [
   },
   {
     name:'research_decide',
-    description:'研究者显式发起后，用 proposal 提交候选内容。默认将返回的预览原样作为完整回复，等本人下一条消息确认。本人要求点击确认时使用 form。未传 proposal 时打开手填表单。禁止代确认或自动重试。',
+    description:'研究者显式发起后，传 proposal。默认文字确认，将返回的预览原样作为完整回复，等本人下一条消息确认。仅本人明确要求点击或手填时传 confirmation=form。禁止代确认、自动重试或另开确认通道。',
     inputSchema:{type:'object',additionalProperties:false,required:['directory'],properties:{
       directory, proposal:proposalSchema, confirmation:{type:'string',enum:['chat','form']},
     }},
@@ -47,7 +47,7 @@ export async function serve() {
   let pending:{id:string; finish:(value:Message)=>void}|undefined
   const ask:AskDecision = async (message,field)=>{
     controller.signal.throwIfAborted()
-    if (!forms) throw Error('当前会话不支持研究者决定表单。未修改项目。请在支持 MCP 表单的 Codex 主会话中操作，或由本人使用 DSH 会话命令。')
+    if (!forms) throw Error('当前会话不支持研究者决定表单。本次已停止，未修改项目。')
     const actions = ['仅检查会话表单','推进阶段','回退阶段','新增要求','修改要求','撤回要求','修改项目标题','搬迁项目','删除项目']
     const properties = field ? {
       choice:{type:'string',title:field.choices?'请选择':'请填写',...(field.choices?{enum:field.choices}:{})},
@@ -73,8 +73,7 @@ export async function serve() {
     if (answer?.action==='cancel') throw Error('会话返回 cancel'+timing+'，本次操作已停止。未修改项目。')
     if (answer?.action==='decline') {
       throw Error('会话返回 decline'+timing+'，未收到研究者决定。未修改项目。'+
-        '此回执无法区分本人拒绝与宿主自动拒绝。若未见表单，请在 Codex 主会话选择按需审批（on-request）并允许 MCP 表单。'+
-        '等待本人明确要求后再发起。也可由本人在 DSH 会话中操作。')
+        '此回执无法区分本人拒绝与宿主自动拒绝。本次已停止，不重试。')
     }
     if (answer?.action!=='accept' || typeof answer.content?.choice!=='string')
       throw Error('研究者决定表单没有返回有效答复。未修改项目。')
@@ -107,6 +106,15 @@ export async function serve() {
     const sendHook=(message?:string)=>reply(id,{content:[{type:'text',text:JSON.stringify(message ? {
       hookSpecificOutput:{hookEventName:'UserPromptSubmit',additionalContext:message},
     }:{})}]})
+    // Only the user's own first token selects a skill. Routing alone never
+    // arms a permit or executes a command, including a stage decision.
+    if (args.event==='UserPromptSubmit' && typeof args.message==='string') {
+      const hint=skillHint(args.message)
+      if (hint) {
+        drafts.delete(thread)
+        return sendHook(hint)
+      }
+    }
     if (!draft) return sendHook()
     drafts.delete(thread)
     if (Date.now()>draft.expires || typeof args.cwd!=='string' || !isAbsolute(args.cwd) ||
@@ -155,7 +163,9 @@ export async function serve() {
       const decision=tool.name==='research_decide'
       if (thread) drafts.delete(thread)
       for (const [key,draft] of drafts) if (draft.expires<Date.now()) drafts.delete(key)
-      if (args.confirmation!==undefined && (!args.proposal || !['chat','form'].includes(String(args.confirmation))))
+      if (decision && args.proposal===undefined && args.confirmation!=='form')
+        throw Error('请用 proposal 提交候选内容，默认在会话中用文字确认。未打开表单，未修改项目。')
+      if (args.confirmation!==undefined && args.confirmation!=='chat' && args.confirmation!=='form')
         throw Error('请先提供候选内容和有效确认方式。')
       const input=decision?'':JSON.stringify({command:args.command,calls:args.calls})
       const directory=args.directory

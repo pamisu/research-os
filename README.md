@@ -4,7 +4,7 @@
 
 Codex 和 DeepSeek Harness 可以各自完成立题、实证和成稿。切换时打开同一个项目，方案、实验、交接、裁决和账本都在原目录。旧版个人目录仍适合只读讨论。
 
-Codex 插件 **0.4.0** 直接执行你在会话中明确授权的操作。DSH 在你输入 `/ros-*` 后启动相应回合。两端都用 `research_write_artifact` 提交文稿，研究者亲自决定阶段和裁决。
+Codex 插件 直接执行你在会话中明确授权的操作。DSH 在你输入 `/ros-*` 后启动相应回合。两端都用 `research_write_artifact` 提交文稿，研究者亲自决定阶段和裁决。
 
 下文介绍 DSH。DSH 版本为 **0.0.5**，未发布到 registry。仓库公开在 github.com/pamisu/research-os，接口与文件合同都可能改。
 
@@ -55,7 +55,7 @@ profile 记的是 `git+https://…#<commit>`，仓库公开，换一台机器不
 
 [让助手从讨论中整理要求，自己一次确认](docs/codex.md#从讨论到正式决定)。
 
-**先选动作，再说任务。** 普通聊天只用于讨论。想接手就选 `ros-session`，要保存时另选 `ros-save`。在 Codex 技能菜单搜索名称，或输入 `$research-os:ros-session`。DSH 在会话输入 `/ros-session`。忘记名称时用 `ros` 查看分组导航。
+**先选动作，再说任务。** 普通聊天只用于讨论。想接手就选 `ros-session`，要保存时另选 `ros-save`。Codex 可直接发送 `ros-session` 或 `／ros-session`。若客户端允许发送斜杠文本，也可用 `/ros-session`。DSH 在会话输入 `/ros-session`。忘记名称时用 `ros` 查看分组导航。
 
 | 想做什么 | DSH 命令 | 这一步会做什么 |
 |---|---|---|
@@ -67,7 +67,7 @@ profile 记的是 `git+https://…#<commit>`，仓库公开，换一台机器不
 | 阶段 | `/ros-pass`、`/ros-back` | 由本人推进或回退，回退理由只记入阶段事件 |
 | 项目列表与选择 | `/ros-project`、`/ros-use` | 列出项目，按名称和目录选择 |
 | 新建与接管 | `/ros-new`、`/ros-adopt` | 新建空项目或将已有材料接入工作区 |
-| 整理 | `/ros-doctor`、`/ros-rebuild` | 只读体检，或先预览再选择整理范围 |
+| 整理 | `/ros-doctor`、`/ros-rebuild` | 只读体检。更新后用 `ros-rebuild 适配`，要改写旧稿再指定范围 |
 | 管理 | `/ros-rename`、`/ros-move`、`/ros-remove` | 修改标题、搬迁目录、永久删除项目。先核对当前目录 |
 | DSH 工作区 | `/ros-disable`、`/ros-enable` | 暂停或恢复 DSH 工作区的拦截与提示 |
 
@@ -78,7 +78,7 @@ profile 记的是 `git+https://…#<commit>`，仓库公开，换一台机器不
 ```text
 src/            共用内核、命令与工具，Codex 和 DSH 的接入代码
 codex/          可独立安装的 Codex 插件包
-skills/         8 个技能（7 个人可见，ros-rebuild 由 /ros-project 打开）与 27 篇按需参考
+skills/         DSH 技能与按需参考
 cards/          9 张写作卡：每份产物该有哪些节、每节的形状与条数
 lexicon/        全局词表，新项目会拷一份到 other/assets/lexicon.yaml
 evals/          技能 eval 的 fixture 与协议

@@ -1625,7 +1625,7 @@ projects:
 
 | 层 | 命令 | 规模 | 证明什么 |
 |---|---|---|---|
-| 单元测试 | `pnpm test` | 330 条，28 个文件 | 内核、工具、命令、界面投影的行为 |
+| 单元测试 | `pnpm test` | 333 条，28 个文件 | 内核、工具、命令、界面投影的行为 |
 | 技能 eval | `node scripts/skill-eval.mjs` | 57 条检查 | 技能清单合法、技能行为可复现、反例被拒 |
 | 审计演示 | `node scripts/audit-demo.mjs` | 7 类缺陷 | 每条规则真的会报，修好后回到 0 error |
 | 验收 v5 | `node scripts/acceptance-v5.mjs` | 10 步 | 单入口写通道、命令、视图态 |
@@ -1643,7 +1643,7 @@ projects:
 | 文件 | 条数 | 覆盖 |
 |---|---|---|
 | `audit.test.mjs` | 41 | 每条主要规则的正例与反例 |
-| `codex-host.test.mjs` | 13 | 会话授权、目录隔离、项目迁移、正式写入、执行和阶段检查 |
+| `codex-host.test.mjs` | 16 | 会话授权、目录隔离、项目迁移、正式写入、执行和阶段检查 |
 | `codex-reader.test.mjs` | 10 | 只读项目、历史交接、结果比较与论文索引 |
 | `codex-work.test.mjs` | 5 | 项目连接、跨会话记录、分组指标与原目录保护 |
 | `publications.test.mjs` | 3 | 会议和期刊查询、不同版本的标识与网络限制 |
@@ -1958,9 +1958,9 @@ projects:
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `src/index.ts` | 2,006 | 插件装配：设置解析、技能目录、提示段、命令包装、门禁钩子、permit 钩子、11 条路由、13 个工具 |
-| `src/codex/host.ts` | 228 | 按目录定位项目，复用研究命令和工具 |
-| `src/codex/confirmation.ts` | 222 | Codex 会话内提交、取消和研究者决定 |
+| `src/index.ts` | 2,012 | 插件装配：设置解析、技能目录、提示段、命令包装、门禁钩子、permit 钩子、11 条路由、13 个工具 |
+| `src/codex/host.ts` | 244 | 按目录定位项目，复用研究命令和工具 |
+| `src/codex/confirmation.ts` | 232 | Codex 会话内提交、取消和研究者决定 |
 | `src/codex/ros.ts` | 17 | 启动会话工具或只读查询 |
 | `src/codex/reader.ts` | 537 | 读取项目、实验与文献 |
 | `src/codex/scope.ts` | 14 | 区分科研目录与插件目录 |
@@ -1975,7 +1975,7 @@ projects:
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `src/commands/index.ts` | 1,895 | 26 条命令、指令文本、项目整理与要求管理 |
+| `src/commands/index.ts` | 1,939 | 26 条命令、指令文本、项目整理与要求管理 |
 | `src/policy/active.ts` | 132 | permit 表与生命周期 |
 | `src/policy/gate.ts` | 455 | `tools/pre-execute` 判定：文件、shell、工作区元数据 |
 
@@ -1985,7 +1985,7 @@ projects:
 |---|---|---|
 | `src/kernel/audit.ts` | 2,623 | 跨文件审计规则（`makeIssue` 计 108 条不同 code） |
 | `src/kernel/schemas.ts` | 1,199 | 19 份合同文件的校验 |
-| `src/kernel/stage.ts` | 909 | 三段阶段机、门禁、推进与回退、下一步 |
+| `src/kernel/stage.ts` | 907 | 三段阶段机、门禁、推进与回退、下一步 |
 | `src/kernel/records.ts` | 531 | 三本账与对照卡的读写 |
 | `src/kernel/cards.ts` | 681 | 写作卡加载、形状核对、写后回执 |
 | `src/kernel/venue.ts` | 78 | 读 `paper/venue.yaml` 的篇幅约束 |
@@ -2068,7 +2068,7 @@ projects:
 | 文件 | 条数 | 覆盖 |
 |---|---|---|
 | `test/client-cards.test.mjs` | 119 | 工作台卡片 |
-| `test/codex-host.test.mjs` | 417 | 会话确认与正式操作 |
+| `test/codex-host.test.mjs` | 471 | 会话确认与正式操作 |
 | `test/codex-reader.test.mjs` | 241 | 项目只读查询 |
 | `test/codex-work.test.mjs` | 204 | 讨论、交接与项目连接 |
 | `test/contract-join.test.mjs` | 85 | 合同关联 |

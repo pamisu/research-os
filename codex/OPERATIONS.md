@@ -6,6 +6,8 @@
 
 ## 先确定目标
 
+本人在消息开头写 `ros-prove`、`/ros-prove` 或 `／ros-prove` 都可点名同一技能，其他技能同理。引用、问用法和范围不明时只读。缺信息时在对话里直接问。不得借系统窗口、浏览器、外部进程、审批请求或文件收集决定。完全访问下沿用文字确认，不要求改变权限。
+
 用 `node "<插件根>/runtime/ros.mjs" "<已登记项目目录>" doctor` 核对编号、阶段、版本和可修项目。只看迁移清单用 preview。检查阶段用 research_gate，需要既有约束用 research_context。创建、接管时改用登记表所在的工作区，空工作区也能新建。普通研究工作始终传入项目的确切目录。
 
 ## 提交
@@ -23,6 +25,7 @@
 | 任务 | command 与 calls |
 |---|---|
 | 新建、接管 | /ros-new example research/example 题目 或 /ros-adopt example research/example。单独提交，calls 为空数组。目录含空格时按 JSON 字符串加双引号。接管后核对旧稿，等待另行发起整理 |
+| 更新后适配 | 本人明确要求适配时用 /ros-rebuild 适配，calls 为 []。自动复查结构和当前阶段，随后只读接手。无需先运行 work.mjs。 |
 | 整理项目 | 无参数只预览。按本人选择分别用 /ros-rebuild 修复（空 calls，仅修结构）、/ros-rebuild 整理（保留 rebuilt_from）、/ros-rebuild 改写（按文件提交草稿或完整内容） |
 | 立题、实证、成稿、交接、评审 | 选择 /ros-frame、/ros-prove、/ros-present、/ros-save 或 /ros-review。command 只填命令。research_write_artifact 用 path 和完整的 content。复制文献可用 source。需要清退时单独说明保留材料及将删除的文件，研究者明确选择后才提交 research_retire |
 | 执行实验 | /ros-prove，research_run 需要 experiment 和 command。项目根是运行目录。脚本写入 experiments/实验编号/results.json。先检查预注册、输入、依赖、费用及命令在当前系统能否执行。先运行，看到真实结果再另批写判决、主张和冻结表 |
@@ -47,4 +50,4 @@
 
 默认文字确认。将工具返回的整段预览作为本轮最终回复，逐字保留围栏、路径与换行，不加开场、解释或结尾。结束本轮。下一轮确认由宿主事件直接处理。没有成功回执时只读核对，不能把聊天中的“确认”转述给工具，也不能根据用户输入自行声称写入成功。无回执时请研究者在 Hooks 设置检查本插件的 Stop 和 UserPromptSubmit 是否均已信任。修改提议时准备一份全新预览。不可自己构造事件、读取会话日志、改权限或另开确认通道。
 
-本人明确要点击时，带 proposal 并额外传 `confirmation:"form"`。需要本人从空白表单手填或仅测试表单时，只传 directory。拒绝、取消、不可用时立即停止并报告。不得自动重试或转用其他通道。
+仅本人明确要求点击时，带 proposal 并额外传 `confirmation:"form"`。本人明确要求空白表单或测试表单时，传 directory 和 `confirmation:"form"`，省略 proposal。拒绝、取消、不可用时立即停止并报告。不得自动重试或转用其他通道。

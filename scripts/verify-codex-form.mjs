@@ -35,7 +35,7 @@ trust_level = "trusted"
   let forms = 0
   let threadId
   const call = id => request(id,'mcpServer/tool/call',{
-    threadId,server:'research_os',tool:'research_decide',arguments:{directory:root},
+    threadId,server:'research_os',tool:'research_decide',arguments:{directory:root,confirmation:'form'},
   })
   try {
     app.stderr.resume()

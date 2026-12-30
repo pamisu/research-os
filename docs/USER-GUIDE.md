@@ -101,7 +101,7 @@ pnpm run accept                 # 单入口写通道验收（进程内，不联�
 在对应段的 `/ros-*` 回合里让 AI 重写那一份即可；二是固定目录缺了（老项目建在新目录加入之前，
 或手工删过），这时敲 `/ros-project rebuild` 补骨架，`/ros-doctor` 只报不改。阶段、方案、裁决与教训的内容它一律不动，
 否则就成了“用修复命令把不合格的项目洗过门禁”。唯一的格式迁移是旧否决账，
-`/ros-project rebuild` 把 `rejections/rejections.yaml` 的条目照搬进 `lessons/lessons.yaml`，旧文件随后删掉。
+更新框架后输入 `/ros-rebuild 适配`。缺少教训账时，框架把 `rejections/rejections.yaml` 的条目转入 `lessons/lessons.yaml`，保留原件并复查当前阶段。
 
 一条文件标记，下一次调用就生效，**不用重启、不用刷新**。暂停后提示词一个字都不加；文件夹是干什么的，写在每个项目根目录的 `README.md` 里（一张表：每个目录放什么、谁能改），模型直接读得到。左下角 `Research OS` 按钮上的小圆点就是当前状态（跟的是你当前会话所在的工作区：切换后约 1 秒跟上；敲完 `/ros-*` 命令服务端会立刻推过来）：**绿＝启用中、黄＝已暂停、灰＝这个工作区还没启用**；鼠标停上去会告诉你该敲哪条命令。`/ros-next` 的「现状」也会写同一件事。
 在还没有项目的目录里这两条命令会失败，提醒你先 `/ros-project new`。
@@ -340,7 +340,7 @@ pnpm run demo --workspace /path/to/workspace
 
 ## 4. 命令速查
 
-**先选动作，再说任务。** 普通聊天只用于讨论。想接手就选 `ros-session`，要保存时另选 `ros-save`。在 Codex 技能菜单搜索名称，或输入 `$research-os:ros-session`。DSH 在会话输入 `/ros-session`。忘记名称时用 `ros` 查看分组导航。
+**先选动作，再说任务。** 普通聊天只用于讨论。想接手就选 `ros-session`，要保存时另选 `ros-save`。Codex 可直接发 `ros-session` 或 `／ros-session`，能发送斜杠文本时也可用 `/ros-session`。DSH 在会话输入 `/ros-session`。忘记名称时用 `ros` 查看分组导航。
 
 | 想做什么 | DSH 命令 | 这一步会做什么 |
 |---|---|---|
