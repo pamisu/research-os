@@ -39,6 +39,7 @@ import type { AdoptionCheck } from '../adoption.js'
 import { renameIdentity } from '../kernel/identity.js'
 import { clearSelection, readSelection, writeSelection } from '../kernel/context.js'
 import type { ProjectContext } from '../kernel/context.js'
+import { handoffProgress } from '../kernel/handoff.js'
 import { buildContext } from '../kernel/context.js'
 import { LEGACY_REJECTIONS_PATH, LESSONS_PATH, LESSONS_TEMPLATE, RULINGS_PATH, RULINGS_TEMPLATE, isActiveRuling, readLessons } from '../kernel/records.js'
 import { cardForPath } from '../kernel/cards.js'
@@ -75,7 +76,6 @@ export const COMMAND_NAMES = [
   'ros-prove',
   'ros-present',
   'ros-review',
-  'ros-session',
   'ros-save',
   'ros-check',
   'ros-pass',
@@ -118,7 +118,6 @@ export const COMMAND_AUTHORITY: Readonly<Record<CommandName, 'read' | 'stage' | 
   'ros-prove': 'stage',
   'ros-present': 'stage',
   'ros-review': 'stage',
-  'ros-session': 'read',
   'ros-save': 'stage',
   'ros-check': 'read',
   'ros-pass': 'human',
@@ -143,7 +142,7 @@ export const COMMAND_AUTHORITY: Readonly<Record<CommandName, 'read' | 'stage' | 
 
 /** A navigation question can open only a read-only discussion. */
 export function resolveRouterSkill(rawInput: string, _stage: Stage): string {
-  if (/交接|接手|handoff|新会话/i.test(rawInput)) return 'ros-session'
+  if (!rawInput.trim() || /交接|接手|进展|handoff|新会话/i.test(rawInput)) return 'ros'
   // "查一下文风" is a read-only request about text already written. Routing it
   // to the stage skill would arm a turn that can rewrite the file; the human
   // asked for a diagnosis, not an edit.
@@ -157,7 +156,7 @@ export const SKILL_COMMANDS: Readonly<Record<string, string>> = {
   'ros-prove': 'ros-prove',
   'ros-present': 'ros-present',
   'ros-review': 'ros-review',
-  'ros-session': 'ros-session',
+  'ros': 'ros',
   'ros-save': 'ros-save',
   'ros-next': 'ros-next',
   'ros-check': 'ros-check',
@@ -241,6 +240,7 @@ export function buildInstruction(skill: string, rawInput: string, context: Proje
     '',
     '── 内核事实（不要重新提问，直接用它）──',
     context.text,
+    '上述背景只用于核对，直接处理本次任务。除非本人要求查看进展或变化影响任务，不要重复汇报交接。',
     '',
     ...(brief === undefined ? [] : [brief, '']),
     '── 这一回合的权限 ──',
@@ -265,7 +265,7 @@ export function buildInstruction(skill: string, rawInput: string, context: Proje
   }
   lines.push(
     '── 这一次做多少 ──',
-    skill === 'ros-session' ? '只读接手，核对交接、研究者要求和依据。报告发生了什么变化，不自动续做。'
+    skill === 'ros' ? '只读接手，核对交接、研究者要求和依据。报告发生了什么变化，不自动续做。'
       : skill === 'ros-save' ? '只保存 handoff.md，说明哪些已决定、哪些仍是建议。'
       : readOnly
       ? (skill === 'ros-next'
@@ -814,7 +814,7 @@ function targetErrorText(error: unknown): string {
 
 const navigation = [
   '科研工作　立题 /ros-frame　实证 /ros-prove　成稿 /ros-present　评审 /ros-review　文字检查 /ros-check',
-  '日常会话　只读接手 /ros-session　讨论下一步 /ros-next　保存交接 /ros-save',
+  '日常会话　只读接手 /ros　讨论下一步 /ros-next　保存交接 /ros-save',
   '研究者要求　查看 /ros-rule　新增 /ros-add-rule　修改 /ros-edit-rule　撤回 /ros-drop-rule',
   '阶段　推进 /ros-pass　回退 /ros-back',
   '项目　列表 /ros-project　切换 /ros-use　新建 /ros-new　接管 /ros-adopt　更新后 /ros-rebuild 适配',
@@ -844,9 +844,18 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
       async handler(invocation) {
         if (name === 'ros' && !invocation.rawInput.trim()) {
           const selected = await host.resolveTarget(invocation.agent.id).catch(() => null)
-          const label = selected ? (selected.entry.title || selected.entry.id) + ' · ' + STAGE_LABELS[await readStage(selected.root)] : '请选择项目'
-          return {kind:'success', text:label+'\n'+navigation}
+          if (!selected) return {kind:'success',text:'请选择项目\n'+navigation}
+          const context=await buildContext(selected.workspace,selected.entry)
+          const {project,plan,handoff}=context
+          const progress=handoff && handoffProgress(handoff.text)?.trim().replace(/\s+/g,' ').slice(0,280)
+          return {kind:'success',text:[
+            project.title+' · '+STAGE_LABELS[project.stage]+(plan.version?' · v'+plan.version:''),
+            progress?'上次进展：'+progress:'暂无可读交接。',
+            handoff?.stale?'交接已落后，先核对当前方案与证据。':'',
+            '当前任务 /'+STAGE_SKILLS[project.stage]+'　讨论 /ros-next　保存 /ros-save　全部命令 /ros 帮助',
+          ].filter(Boolean).join('\n')}
         }
+        if (name==='ros' && /^(帮助|命令|help)$/.test(invocation.rawInput.trim())) return {kind:'success',text:navigation}
         let target
         try {
           target = await host.resolveTarget(invocation.agent.id)
@@ -879,13 +888,12 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
     }))
   }
 
-  skillCommand('ros', 'ros', '研究导航与只读讨论。输入 /ros 查看命令。', '你的要求（自然语言）')
+  skillCommand('ros', 'ros', '只读查看进展与阶段。输入 /ros 帮助 查看命令。', '你的要求（自然语言）')
   for (const stage of STAGES) {
     const skill = STAGE_SKILLS[stage]
     skillCommand(skill as CommandName, skill, `${STAGE_LABELS[stage]}阶段的技能。`, '你的要求（自然语言）')
   }
   skillCommand('ros-review', 'ros-review', '跨阶段反方评审：claim-evidence 链、引用、复现。', '要审的对象（自然语言）')
-  skillCommand('ros-session', 'ros-session', '只读接手，核对上次交接和当前项目。', '想了解的进展（可省略）')
   skillCommand('ros-save', 'ros-save', '保存本轮交接，只能写交接。', '需要记录的内容（可省略）')
   skillCommand('ros-next', 'ros-next', '只读讨论下一步。可以问操作命令，也可以比较研究方向。', '你的问题（自然语言，可以省略）')
   skillCommand('ros-check', 'ros-check', '人读的文字体检：文风、术语、句长。默认只跑确定性检查，人说“逐句”才起子智能体；只出清单，不改文件。', '要查的文件或文本（可省略）')

@@ -269,6 +269,7 @@ function mockHost(workspacePath, workspaceVia = 'property', extraWorkspaces = []
   const commands = new Map()
   const skills = []
   const providers = []
+  const backgrounds=[]
   const sections = []
   const workspace = { id: 'ws', path: workspacePath, title: 'WS', sessionIds: ['sess-1'] }
   const all = () => [workspace, ...extraWorkspaces]
@@ -294,7 +295,7 @@ function mockHost(workspacePath, workspaceVia = 'property', extraWorkspaces = []
         }
       }
       if (deps.includes('webServer')) scoped.webServer = ctx.webServer
-      if (deps.includes('systemPrompt')) scoped.systemPrompt = { section: (section) => { sections.push(section); return () => undefined } }
+      if (deps.includes('systemPrompt')) scoped.systemPrompt = { context: x=>backgrounds.push(x), section: (section) => { sections.push(section); return () => undefined } }
       if (deps.includes('commands')) {
         scoped.commands = { register: (definition) => { commands.set(definition.name, definition); return () => undefined } }
       }
@@ -310,7 +311,7 @@ function mockHost(workspacePath, workspaceVia = 'property', extraWorkspaces = []
   if (workspaceVia === 'property') {
     ctx.workspaceRegistry = { list: all, get: () => workspace }
   }
-  return { ctx, tools, routes, listeners, commands, skills, providers, sections }
+  return { ctx, tools, routes, listeners, commands, skills, providers, sections, backgrounds }
 }
 
 /** One command invocation as the host would deliver it. */
@@ -643,6 +644,27 @@ plan_version: 1
 - 对照对象还没定，等人给三篇。
 `
 
+test('DSH only restores the selected project and withholds old suggestions after changes',async t=>{
+  const {ws,root}=await workspace()
+  t.after(()=>rm(ws,{recursive:true,force:true}))
+  const host=mockHost(ws)
+  apply(host.ctx,{})
+  const context=()=>host.backgrounds[0].text({session:{id:'sess-1'}})
+  await writeFile(join(root,'handoff.md'),HANDOFF_DOC)
+  const event=JSON.stringify({ts:'2026-12-09T10:00:00Z',type:'artifact.write',generated:['experiments/e2/results.json']})
+  await writeFile(join(root,'ledger/events.jsonl'),(event+'\n').repeat(750)+'\n'+event+'\n')
+  assert.match(context(),/experiments\/e2\/results.json/)
+  assert.doesNotMatch(context(),/把缺口清单|对照对象还没定/)
+  const settings=join(ws,'.research-os')
+  await writeFile(join(settings,'paused'),'')
+  assert.equal(context(),'')
+  await rm(join(settings,'paused'))
+  await writeFile(join(settings,'registry.yaml'),'projects: [{id: p, root: projects/p}, {id: q, root: projects/q}]')
+  assert.equal(context(),'')
+  await writeFile(join(settings,'current.json'),JSON.stringify({project:'p'}))
+  assert.match(context(),/调研写完了/)
+})
+
 test('a session command writes handoff.md, and the next skill start carries it', async () => {
   resetPermits()
   const { ws } = await workspace()
@@ -651,9 +673,9 @@ test('a session command writes handoff.md, and the next skill start carries it',
     apply(host.ctx, {})
     const call = async (name, args) => host.tools.get(name).execute(args, {})
 
-    const resumed = await invoke(host, 'ros-session', '记一下交接').result
+    const resumed = await invoke(host, 'ros', '记一下交接').result
     assert.match(resumed.text,/只读/)
-    const denied = await call('research_write_artifact', {path:'handoff.md',content:HANDOFF_DOC,skill:'ros-session'})
+    const denied = await call('research_write_artifact', {path:'handoff.md',content:HANDOFF_DOC,skill:'ros'})
     assert.match(denied.text,/只读/)
     const { result } = invoke(host, 'ros-save', '记一下交接')
     const outcome = await result
@@ -675,8 +697,15 @@ test('a session command writes handoff.md, and the next skill start carries it',
     assert.match(start.text, /handoff=2026-12-08 16:00 stage=frame/)
     assert.match(start.text, /下一步：把缺口清单里缺的分母补上/)
 
-    // The session skill itself is fed the handoff card.
-    const session = await call('research_skill_start', { skill: 'ros-session' })
+    const snapshot=host.backgrounds[0]
+    assert.equal(snapshot.interpolate,false)
+    assert.equal(snapshot.text({}),'')
+    assert.match(snapshot.text({session:{id:'sess-1'}}),/静默接手.*\n.*调研写完了/)
+    assert.match((await invoke(host,'ros','').result).text,/调研写完了/)
+    assert.match((await invoke(host,'ros','帮助').result).text,/ros-rebuild/)
+    assert.equal(host.commands.has('ros-session'),false)
+    // The save skill itself is fed the handoff card.
+    const session = await call('research_skill_start', { skill: 'ros-save' })
     assert.match(session.text, /cards=handoff\.md/)
   } finally {
     resetPermits()

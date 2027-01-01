@@ -89,7 +89,7 @@ function normalizeEntry(value: unknown, legacy: boolean): ProjectEntry | null {
   }
 }
 
-function normalizeEntries(value: unknown, legacy: boolean, warnings: string[]): { entries: ProjectEntry[]; valid: boolean } {
+export function normalizeEntries(value: unknown, legacy: boolean, warnings: string[]): { entries: ProjectEntry[]; valid: boolean } {
   const raw = Array.isArray(value)
     ? value
     : isRecord(value) && Array.isArray(value.projects) ? value.projects : null

@@ -29,7 +29,7 @@
 ## 4. 研究 wiki / 论文库（原 `wiki_note` / `paper_fetch`）
 
 - **现在不做**：文件是唯一真相。再加一个 papers/ideas 库，就要维护两套同步。项目内的会话交接
-  （`handoff.md`，/ros-session）已经做了：那是单项目的一页纸，不是跨项目索引，不构成第二份存储。
+  （`handoff.md`，/ros）已经做了：那是单项目的一页纸，不是跨项目索引，不构成第二份存储。
 - **触发**：跨项目的"这篇我看过 / 这条路试过失败"确实需要记忆时。
 - **落点**：如果真要做，做成**只读索引**——扫描各项目的 `literature/*.md`、`claims.yaml`、`verdict.md`
   生成跨项目视图，不引入第二份可写存储。搜索结果由 `research_arxiv` 提供，BibTeX 直接进 `references.bib`。

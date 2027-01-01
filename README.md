@@ -55,23 +55,23 @@ profile 记的是 `git+https://…#<commit>`，仓库公开，换一台机器不
 
 [让助手从讨论中整理要求，自己一次确认](docs/codex.md#从讨论到正式决定)。
 
-**先选动作，再说任务。** 普通聊天只用于讨论。想接手就选 `ros-session`，要保存时另选 `ros-save`。Codex 可直接发送 `ros-session` 或 `／ros-session`。若客户端允许发送斜杠文本，也可用 `/ros-session`。DSH 在会话输入 `/ros-session`。忘记名称时用 `ros` 查看分组导航。
+**新会话直接说任务。** 框架自动核对研究背景。想查看进展时用 `/ros`，列出命令用 `/ros 帮助`，保存交接用 `/ros-save`。快捷指令只认消息开头的半角斜杠。普通讨论不授予写入权。
 
 | 想做什么 | DSH 命令 | 这一步会做什么 |
 |---|---|---|
-| 导航或提问 | `/ros` | 空输入显示导航，附上问题只读讨论 |
-| 接手与保存 | `/ros-session`、`/ros-save` | 接手时只读，保存只写交接 |
+| 导航或提问 | `/ros` | 查看阶段和上次进展，附问题时只读讨论 |
+| 保存交接 | `/ros-save` | 只写交接 |
 | 立题、实证、成稿 | `/ros-frame`、`/ros-prove`、`/ros-present` | 只执行点名的研究任务 |
 | 审查与讨论 | `/ros-review`、`/ros-check`、`/ros-next` | 分别做学术评审、只读文字检查、只读讨论下一步 |
 | 研究者要求 | `/ros-rule`、`/ros-add-rule`、`/ros-edit-rule`、`/ros-drop-rule` | 查看、新增、修改、撤回。候选可由 AI 汇总，本人确认后才生效 |
 | 阶段 | `/ros-pass`、`/ros-back` | 由本人推进或回退，回退理由只记入阶段事件 |
 | 项目列表与选择 | `/ros-project`、`/ros-use` | 列出项目，按名称和目录选择 |
 | 新建与接管 | `/ros-new`、`/ros-adopt` | 新建空项目或将已有材料接入工作区 |
-| 整理 | `/ros-doctor`、`/ros-rebuild` | 只读体检。更新后用 `ros-rebuild 适配`，要改写旧稿再指定范围 |
+| 整理 | `/ros-doctor`、`/ros-rebuild` | 只读体检。更新后用 `/ros-rebuild 适配`，要改写旧稿再指定范围 |
 | 管理 | `/ros-rename`、`/ros-move`、`/ros-remove` | 修改标题、搬迁目录、永久删除项目。先核对当前目录 |
 | DSH 工作区 | `/ros-disable`、`/ros-enable` | 暂停或恢复 DSH 工作区的拦截与提示 |
 
-**旧命令迁移。** `/ros-session 记录` 和 `/ros-rule 一句话` 现在只读。请分别改用 `/ros-save` 和 `/ros-add-rule`。查看历史可输入 `/ros-rule 历史`。DSH 旧版 `/ros-project` 带参数写法仍可执行，旧删除命令会直接删除指定目录。日常使用推荐上表的独立入口。
+**旧命令迁移。** 保存交接用 `/ros-save`，新增要求用 `/ros-add-rule`。查看历史可输入 `/ros-rule 历史`。DSH 旧版 `/ros-project` 带参数写法仍可执行，旧删除命令会直接删除指定目录。日常使用推荐上表的独立入口。
 
 ## 仓库结构
 

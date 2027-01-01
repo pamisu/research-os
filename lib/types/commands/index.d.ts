@@ -13,7 +13,7 @@ import type { ProjectContext } from '../kernel/context.js';
 import type { Stage } from '../kernel/stage.js';
 export declare const STAGE_SKILLS: Readonly<Record<Stage, string>>;
 /** Every command this plugin registers. */
-export declare const COMMAND_NAMES: readonly ["ros", "ros-frame", "ros-prove", "ros-present", "ros-review", "ros-session", "ros-save", "ros-check", "ros-pass", "ros-back", "ros-rule", "ros-add-rule", "ros-edit-rule", "ros-drop-rule", "ros-new", "ros-adopt", "ros-rebuild", "ros-rename", "ros-move", "ros-remove", "ros-project", "ros-next", "ros-enable", "ros-disable", "ros-doctor", "ros-use"];
+export declare const COMMAND_NAMES: readonly ["ros", "ros-frame", "ros-prove", "ros-present", "ros-review", "ros-save", "ros-check", "ros-pass", "ros-back", "ros-rule", "ros-add-rule", "ros-edit-rule", "ros-drop-rule", "ros-new", "ros-adopt", "ros-rebuild", "ros-rename", "ros-move", "ros-remove", "ros-project", "ros-next", "ros-enable", "ros-disable", "ros-doctor", "ros-use"];
 export type CommandName = typeof COMMAND_NAMES[number];
 /**
  * The authority class every command arms, in one table.

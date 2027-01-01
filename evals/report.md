@@ -3,14 +3,14 @@
 - cases: 57
 - pass: 57
 - fail: 0
-- generated: 2026-12-29
+- generated: 2027-01-01
 
 | result | case | detail |
 |---|---|---|
 | PASS | skill catalog validates (manifests, caps, bodies, evals) | 9 skills, 8 human-visible |
-| PASS | human-visible entries are capped at 8 | ros-check, ros-next, ros-review, ros-save, ros-session, ros-frame, ros-prove, ros-present |
+| PASS | human-visible entries are capped at 8 | ros, ros-check, ros-next, ros-review, ros-save, ros-frame, ros-prove, ros-present |
 | PASS | each stage owns exactly one skill | frame=ros-frame, prove=ros-prove, present=ros-present |
-| PASS | skill bodies stay within the budget and do not repeat the shared rule block | 33145 bytes across 9 bodies |
+| PASS | skill bodies stay within the budget and do not repeat the shared rule block | 33129 bytes across 9 bodies |
 | PASS | every primary skill declares outputs and forbid lists, and no decisions | outputs + forbid declared; decisions empty |
 | PASS | declared outputs are inside the write allowlist | 23 outputs inside the allowlist |
 | PASS | delegates resolve to existing reference documents, and a reference is not a startable skill | 35 delegate links, 27 reference documents on disk |

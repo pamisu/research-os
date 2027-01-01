@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline'
 import { isAbsolute, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { runHost, skillHint } from './host.js'
+import { runHost, skillHint, resumeContext } from './host.js'
 import { proposalSchema } from './proposal.js'
 
 export type AskDecision = (message:string, field?:{choices?:string[]})=>Promise<string | null>
@@ -38,6 +38,7 @@ interface Draft {
 /** Drafts exist only in this MCP process, scoped to one Harness thread. */
 export async function serve() {
   const drafts=new Map<string,Draft>()
+  const restored=new Map<string,string>()
   const send = (data:object)=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...data})+'\n')
   const reply = (id:Id,result:unknown)=>send({id,result})
   const error = (id:Id,code:number,message:string)=>send({id,error:{code,message}})
@@ -110,9 +111,15 @@ export async function serve() {
     // arms a permit or executes a command, including a stage decision.
     if (args.event==='UserPromptSubmit' && typeof args.message==='string') {
       const hint=skillHint(args.message)
-      if (hint) {
+      let background=''
+      if (typeof args.cwd==='string' && isAbsolute(args.cwd) && restored.get(thread)!==args.cwd) {
+        background=resumeContext(args.cwd,'project')
+        if (restored.size>=128) restored.delete(restored.keys().next().value!)
+        restored.set(thread,args.cwd)
+      }
+      if (hint || (!draft && background)) {
         drafts.delete(thread)
-        return sendHook(hint)
+        return sendHook([hint,background].filter(Boolean).join('\n'))
       }
     }
     if (!draft) return sendHook()
@@ -213,7 +220,7 @@ export async function serve() {
     if (method==='initialize') {
       const cap=(params?.capabilities as {elicitation?:{form?:object}})?.elicitation
       forms=cap?.form ? 'form' : cap && Object.keys(cap).length===0 ? 'legacy' : false
-      reply(id,{protocolVersion:params?.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'research_os',version:'0.5.1'}})
+      reply(id,{protocolVersion:params?.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'research_os',version:'0.5.2'}})
     } else if (method==='ping') reply(id,{})
     else if (method==='resources/list') reply(id,{resources:[]})
     else if (method==='resources/templates/list') reply(id,{resourceTemplates:[]})

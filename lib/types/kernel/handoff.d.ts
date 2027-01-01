@@ -28,6 +28,7 @@ export interface HandoffView extends Handoff {
 export declare function handoffProgress(text: string): string | undefined;
 /** Read and parse `handoff.md`. Absent is not an error; malformed is. */
 export declare function readHandoff(root: string): Promise<HandoffRead>;
+export declare function parseHandoff(text: string): HandoffRead;
 /**
  * How far the handoff has fallen behind the project.
  *

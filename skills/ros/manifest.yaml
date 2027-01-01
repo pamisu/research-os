@@ -1,4 +1,4 @@
-name: ros-session
+name: ros
 version: 1.0.0
 kind: primary
 description: 只读接手，核对交接、研究者要求和证据。
@@ -8,7 +8,7 @@ intents: [接手, 新会话, 进展]
 requires: [project]
 delegates:
   - ros-handoff
-  - ros-session-resume
+  - ros-resume
   - ros-voice
 read_only: true
 outputs: []

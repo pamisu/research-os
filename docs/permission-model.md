@@ -47,7 +47,7 @@ W_s < W⊤ < H
 /ros-frame /ros-prove /ros-present     W_s        s = 当前阶段
 /ros-review                            W_s
 /ros-save                              仅 handoff.md
-/ros /ros-next /ros-check /ros-session /ros-rule  0
+/ros /ros-next /ros-check /ros-rule  0
 /ros-doctor /ros-use                   0
 /ros-add-rule /ros-edit-rule /ros-drop-rule /ros-pass /ros-back H
 /ros-new /ros-rename /ros-move /ros-remove H
@@ -161,7 +161,7 @@ S1 不成立的表现就是「技能被限制到完不成功能」；S2 不成�
 
 ```
 ros-frame     三个阶段够用
-ros-session   只读接手
+ros   只读接手
 ros-save      仅交接
 ros-prove     立题段拒（应然），实证段起够用
 ros-present   立题与实证段拒（应然），成稿段起够用
@@ -170,7 +170,7 @@ ros-review    manifest 写 stage: any，唯一产物 reviews/*/review.md 归成�
 rebuild       Req = A（三段产物），任何 W_s 都不够 ⟹ 只能给 W⊤
 ```
 
-`ros-review` 这一条是真实的冲突，不是将来才有：立题段的工作区简报把它列为本段可用技能（`skills=ros-frame,ros,ros-review,ros-session`），它却写不出自己的唯一产物。
+`ros-review` 这一条是真实的冲突，不是将来才有：立题段的工作区简报把它列为本段可用技能（`skills=ros-frame,ros,ros-review,ros-save`），它却写不出自己的唯一产物。
 
 三条修法，择一：
 

@@ -86,6 +86,10 @@ export async function readHandoff(root: string): Promise<HandoffRead> {
   } catch {
     return { handoff: null, errors: [] }
   }
+  return parseHandoff(text)
+}
+
+export function parseHandoff(text: string): HandoffRead {
   const front = splitFrontmatter(text)
   if (!front.present) {
     return { handoff: null, errors: ['缺少 frontmatter（at / stage / plan_version）'] }

@@ -179,7 +179,7 @@ export async function readPlanState(root: string): Promise<PlanState> {
   return { version, asOf, path: PLAN_PATH }
 }
 
-function parseRulings(data: unknown): Ruling[] {
+export function parseRulings(data: unknown): Ruling[] {
   if (!isRecord(data) || !Array.isArray(data.rulings)) return []
   const out: Ruling[] = []
   for (const raw of data.rulings) {

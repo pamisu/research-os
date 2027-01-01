@@ -32,7 +32,7 @@
 4. 数据契约：项目目录就是状态机
 5. 三个阶段与门禁（合取式九项、失效传播、回退、stalled、一次完整走查）
 6. 层一：插件装配 `src/index.ts`（提示段、钩子、11 条路由、13 个工具）
-7. 层二：命令层（26 条命令、doctor 修什么）
+7. 层二：命令层（25 条命令、doctor 修什么）
 8. 层三：策略层（permit、写门禁）
 9. 层四：内核与依赖关系
 10. 层五：技能（9 个技能、manifest、27 篇参考、57 条检查）
@@ -467,7 +467,7 @@ order 890。它不是常量字符串而是 provider：每次拼提示时现算�
 
 ### 6.4 命令包装
 
-`ctx.inject(['commands'], …)` 拿到命令注册表后，`registerCommands` 注册 26 条命令。
+`ctx.inject(['commands'], …)` 拿到命令注册表后，`registerCommands` 注册 25 条命令。
 包装层只做一件事：处理完（无论成功失败）通知浏览器刷新，并让技能目录缓存失效。
 
 ### 6.5 写门禁钩子
@@ -550,18 +550,17 @@ facts 把 7 个工具算作契约工具：`context`、`skill_start`、`write_art
 - `resolveRouterSkill` 只选择只读技能。
 - `/ros-next` 在只读回合中回答研究问题或解释操作命令。研究者决定下一步。
 
-### 7.2 26 条命令
+### 7.2 25 条命令
 
 ![两类命令：技能命令武装写通道，权威命令直接调内核、不产生回合](img/framework-command-paths.svg)
 
 | 命令 | 语法 | 作用 | 会不会武装写通道 |
 |---|---|---|---|
-| `/ros` | 可附问题 | 分组导航和只读讨论 | 仅提问时启动只读回合 |
+| `/ros` | 可附问题 | 只读查看进展、导航和讨论 | 仅提问时启动只读回合 |
 | `/ros-frame` | 同名 + 要求 | 立题段技能 | 会 |
 | `/ros-prove` | 同名 + 要求 | 实证段技能 | 会 |
 | `/ros-present` | 同名 + 要求 | 成稿段技能 | 会 |
 | `/ros-review` | 同名 + 对象 | 跨阶段反方评审 | 会 |
-| `/ros-session` | 可附问题 | 接手项目 | 只读 |
 | `/ros-save` | 可附重点 | 保存交接 | 仅交接 |
 | `/ros-check` | 同名 + 文件 | 只读体检：文风、术语、句长；默认只跑确定性检查 | 会（只读，写工具拒绝） |
 | `/ros-pass` | `/ros-pass [stage]` | 人通过当前阶段；门禁不过则拒绝 | 不会 |
@@ -896,7 +895,7 @@ ledger 不在改写范围里：历史事件保留旧 id，命令行随后追加�
 | `ros-prove` | prove | 预注册、跑、判、冻结数字 | 35 |
 | `ros-present` | present | 大纲、逐节写、对照、评审回应 | 39 |
 | `ros-review` | any | 跨阶段反方评审 | 48 |
-| `ros-session` | any | 只读核对上次进展 | 9 |
+| `ros` | any | 只读核对上次进展 | 9 |
 | `ros-save` | any | 只保存交接 | 9 |
 | `ros-next` | any | 只读讨论方向或操作，给出推荐理由 | 23 |
 | `ros-check` | any | 只读体检：查文风、术语、句长，默认只跑确定性检查，人说“逐句”才起子智能体 | 32 |
@@ -983,7 +982,7 @@ manifest 摘要、简报、写作卡、语体块与词表差，正文里重复�
 
 其中内核简报里还有一到三行会话交接（§11.7）：上一份交接写于何时、哪个阶段与方案版本、
 之后账本又多了多少条事件，然后是一行下一步与一行悬而未决（只列前两条）。它在任何技能的开工里都出现，
-不只是 `/ros-session`：新会话不记得问，所以不能只在问的时候给。
+不只是 `/ros`：新会话不记得问，所以不能只在问的时候给。
 
 写作卡的渲染格式是固定的，下面是 `cards/frame-plan.yaml` 的节选：
 
@@ -1400,7 +1399,7 @@ pending 或未覆盖的会被 `review.response.pending`、`review.issue.unaddres
 三处到达，与 §11.1 是同一套机制：
 
 1. **开工**：任何技能的 `research_skill_start` 都带交接摘要（时间、阶段、版本、之后多少条事件、
-   下一步、悬而未决前两条），不只是 `/ros-session`。
+   下一步、悬而未决前两条），不只是 `/ros`。
 2. **写入**：`/ros-save` 武装写通道，`research_write_artifact` 校验 `handoff/v1`，
    回执照常带节检查表（§11.1 第二处）。
 3. **事后**：`handoff.md` 是每段门禁的必交产物，缺失、schema 不过、三节不全或空节都会挡住阶段推进。
@@ -1408,9 +1407,9 @@ pending 或未覆盖的会被 `review.response.pending`、`review.issue.unaddres
    阶段变了或方案版本变了，error）、`handoff.missing`（项目跑了 30 条事件还没有交接，warning）。
    交接是下一个会话的入口，所以它跟着产物一起进硬约束，落后也会挡门禁。
 
-![会话交接：A 收工写 handoff.md，B 开工时简报把它和账本增量合成一份；落后就重写](img/framework-handoff.svg)
+![会话交接：收工保存交接，新会话按本次任务核对进展](img/framework-handoff.svg)
 
-分别调用独立命令。`/ros-save` 写交接；`/ros-session` 读交接，回文件核对四件事：
+用 `/ros-save` 写交接。新会话静默接手，需要查看进展时输入 `/ros`。按需核对
 阶段与方案版本、门禁现状、交接点名的文件还在不在、下一步的前置有没有。对不上的地方当场点名，
 再给一个下一步。接手只读研究文件，不改结论。
 
@@ -1625,7 +1624,7 @@ projects:
 
 | 层 | 命令 | 规模 | 证明什么 |
 |---|---|---|---|
-| 单元测试 | `pnpm test` | 333 条，28 个文件 | 内核、工具、命令、界面投影的行为 |
+| 单元测试 | `pnpm test` | 335 条，28 个文件 | 内核、工具、命令、界面投影的行为 |
 | 技能 eval | `node scripts/skill-eval.mjs` | 57 条检查 | 技能清单合法、技能行为可复现、反例被拒 |
 | 审计演示 | `node scripts/audit-demo.mjs` | 7 类缺陷 | 每条规则真的会报，修好后回到 0 error |
 | 验收 v5 | `node scripts/acceptance-v5.mjs` | 10 步 | 单入口写通道、命令、视图态 |
@@ -1643,12 +1642,12 @@ projects:
 | 文件 | 条数 | 覆盖 |
 |---|---|---|
 | `audit.test.mjs` | 41 | 每条主要规则的正例与反例 |
-| `codex-host.test.mjs` | 16 | 会话授权、目录隔离、项目迁移、正式写入、执行和阶段检查 |
+| `codex-host.test.mjs` | 17 | 会话授权、目录隔离、项目迁移、正式写入、执行和阶段检查 |
 | `codex-reader.test.mjs` | 10 | 只读项目、历史交接、结果比较与论文索引 |
 | `codex-work.test.mjs` | 5 | 项目连接、跨会话记录、分组指标与原目录保护 |
 | `publications.test.mjs` | 3 | 会议和期刊查询、不同版本的标识与网络限制 |
 | `constraints.test.mjs` | 40 | schema 约束、供给检查、教训与预注册字段 |
-| `tools.test.mjs` | 49 | 13 个工具、命令、`research_run` 端到端、doctor 漂移、改名与重建 |
+| `tools.test.mjs` | 50 | 13 个工具、命令、`research_run` 端到端、doctor 漂移、改名与重建 |
 | `kernel.test.mjs` | 26 | 门禁合取、回退、失效传播、清退、stalled |
 | `plan-amend.test.mjs` | 5 | 任何阶段改方案、版本由写入通道管、证据保留原版本 |
 | `cards.test.mjs` | 20 | 卡解析、形状与条数、论文的别名与占比 |
@@ -1855,7 +1854,7 @@ projects:
 2. 决定它是否武装技能：只有 `SKILL_COMMANDS` 里的四条会打开写通道。
 3. 命令处理器自己写文件时，文件必须是内核自有面，并且要追加账本。
 4. `docs/USER-GUIDE.md`、`README.md`、`AGENTS.md` 三处都要覆盖，
-   `scripts/check-alignment.mjs` 会检查 26 条命令是否都被文档提到。
+   `scripts/check-alignment.mjs` 会检查 25 条命令是否都被文档提到。
 5. `test/tools.test.mjs` 有命令清单断言。
 
 ### 19.5 加一张写作卡
@@ -1958,9 +1957,9 @@ projects:
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `src/index.ts` | 2,012 | 插件装配：设置解析、技能目录、提示段、命令包装、门禁钩子、permit 钩子、11 条路由、13 个工具 |
-| `src/codex/host.ts` | 244 | 按目录定位项目，复用研究命令和工具 |
-| `src/codex/confirmation.ts` | 232 | Codex 会话内提交、取消和研究者决定 |
+| `src/index.ts` | 2,023 | 插件装配：设置解析、技能目录、提示段、命令包装、门禁钩子、permit 钩子、11 条路由、13 个工具 |
+| `src/codex/host.ts` | 245 | 按目录定位项目，复用研究命令和工具 |
+| `src/codex/confirmation.ts` | 239 | Codex 会话内提交、取消和研究者决定 |
 | `src/codex/ros.ts` | 17 | 启动会话工具或只读查询 |
 | `src/codex/reader.ts` | 537 | 读取项目、实验与文献 |
 | `src/codex/scope.ts` | 14 | 区分科研目录与插件目录 |
@@ -1975,7 +1974,7 @@ projects:
 
 | 文件 | 行数 | 职责 |
 |---|---|---|
-| `src/commands/index.ts` | 1,939 | 26 条命令、指令文本、项目整理与要求管理 |
+| `src/commands/index.ts` | 1,947 | 25 条命令、指令文本、项目整理与要求管理 |
 | `src/policy/active.ts` | 132 | permit 表与生命周期 |
 | `src/policy/gate.ts` | 455 | `tools/pre-execute` 判定：文件、shell、工作区元数据 |
 
@@ -1990,11 +1989,11 @@ projects:
 | `src/kernel/cards.ts` | 681 | 写作卡加载、形状核对、写后回执 |
 | `src/kernel/venue.ts` | 78 | 读 `paper/venue.yaml` 的篇幅约束 |
 | `src/kernel/digest.ts` | 623 | 把合同文件解析成界面字段 |
-| `src/kernel/context.ts` | 279 | 技能开工简报，含交接摘要与行预算 |
-| `src/kernel/handoff.ts` | 198 | 读写会话交接、数它落后了多少、渲染简报四行 |
+| `src/kernel/context.ts` | 281 | 技能开工简报，含交接摘要与行预算 |
+| `src/kernel/handoff.ts` | 202 | 读写会话交接、数它落后了多少、渲染简报四行 |
 | `src/kernel/identity.ts` | 236 | 改名：重写 `project.yaml` 与各文件的 `project:` 字段，只报正文里的旧名 |
 | `src/kernel/retire.ts` | 385 | 清退：校验、写教训、标冻结、删产物 |
-| `src/kernel/ledger.ts` | 134 | 过程账本，九种事件 |
+| `src/kernel/ledger.ts` | 138 | 过程账本，九种事件 |
 | `src/kernel/style.ts` | 488 | 11 条风格规则 |
 | `src/kernel/lexicon.ts` | 351 | 词表三层与术语检查 |
 | `src/kernel/write.ts` | 553 | 受控写入：白名单、前置、schema、原话保护、记账 |
@@ -2068,7 +2067,7 @@ projects:
 | 文件 | 条数 | 覆盖 |
 |---|---|---|
 | `test/client-cards.test.mjs` | 119 | 工作台卡片 |
-| `test/codex-host.test.mjs` | 471 | 会话确认与正式操作 |
+| `test/codex-host.test.mjs` | 492 | 会话确认与正式操作 |
 | `test/codex-reader.test.mjs` | 241 | 项目只读查询 |
 | `test/codex-work.test.mjs` | 204 | 讨论、交接与项目连接 |
 | `test/contract-join.test.mjs` | 85 | 合同关联 |
@@ -2077,7 +2076,7 @@ projects:
 | `test/publications.test.mjs` | 57 | 发表记录检索 |
 | `test/audit.test.mjs` | 1,537 | 审计规则 |
 | `test/constraints.test.mjs` | 1,162 | schema 与供给约束 |
-| `test/tools.test.mjs` | 2,540 | 工具与命令 |
+| `test/tools.test.mjs` | 2,569 | 工具与命令 |
 | `test/kernel.test.mjs` | 724 | 门禁、回退、清退、stalled |
 | `test/cards.test.mjs` | 381 | 写作卡 |
 | `test/handoff.test.mjs` | 184 | 会话交接 |
@@ -2090,7 +2089,7 @@ projects:
 | `test/dashboard.test.mjs` | 213 | 投影字段 |
 | `test/gate-adversarial.test.mjs` | 141 | 对抗路径 |
 | `test/absorbed.test.mjs` | 102 | arXiv、图、LaTeX |
-| `test/skills-count.test.mjs` | 201 | 技能上限 |
+| `test/skills-count.test.mjs` | 202 | 技能上限 |
 | `test/state-cache.test.mjs` | 68 | 缓存 |
 | `test/dashboard-render.test.mjs` | 211 | 渲染烟测 |
 | `test/wire-drift.test.mjs` | 99 | 类型漂移 |
@@ -2100,7 +2099,7 @@ projects:
 
 | 路径 | 内容 |
 |---|---|
-| `skills/ros-frame|ros-prove|ros-present|ros-review|ros-session|ros-save|ros-next|ros-check/` | 技能的 `manifest.yaml`、`SKILL.md`、`evals/` |
+| `skills/ros-frame|ros-prove|ros-present|ros-review|ros|ros-save|ros-next|ros-check/` | 技能的 `manifest.yaml`、`SKILL.md`、`evals/` |
 | `skills/references/*.md` | 27 篇按需读取的程序文档 |
 | `cards/*.yaml` | 9 张写作卡 |
 | `lexicon/cs-security-ai.yaml` | 136 个概念的全局词表 |
@@ -2119,7 +2118,7 @@ projects:
 | 受控面 | 项目里属于「结论」的文件集合，只能经写通道改 |
 | 内核自有面 | `project.yaml`、`ledger/` 这类只能由内核写的文件 |
 | 自由面 | `other/` 与项目外路径，不受门禁约束 |
-| 会话交接 | `handoff.md`：上一条会话留下的三节；开工简报自动带上，`/ros-session` 接手，`/ros-save` 保存 |
+| 会话交接 | `handoff.md`：上一条会话留下的三节；开工简报自动带上，`/ros` 接手，`/ros-save` 保存 |
 | permit | 一次命令打开的写许可，绑定到一个回合 |
 | 武装 | 命令处理器写了 permit，但还没绑定回合 |
 | 回合 | agent 的一次完整运行；permit 的生命周期单位 |

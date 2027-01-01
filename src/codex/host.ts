@@ -13,6 +13,7 @@ import { readRewrite } from '../kernel/rebuild.js'
 import { violationsOf, type JsonSchemaNode } from '../kernel/tool-def.js'
 import type { AskDecision } from './confirmation.js'
 import { assertResearchTarget } from './scope.js'
+export { resumeContext } from '../kernel/resume.js'
 import { prepareDecision, type Review } from './proposal.js'
 import type { ReviewedRule } from '../commands/requirements.js'
 
@@ -25,7 +26,7 @@ const readers = new Set(['research_state','research_context','research_gate','re
 // Installed MCP entry lives in <plugin>/runtime. A prompt can select a
 // packaged skill, never an arbitrary path or a write permit.
 export function skillHint(message:string) {
-  const name=/^[\/／]?(ros(?:-[a-z]+)*)(?=\s|$)/.exec(message.trim())?.[1]
+  const name=/^\/(ros(?:-[a-z]+)*)(?=\s|$)/.exec(message.trim())?.[1]
   if (!name || name==='ros-enable' || name==='ros-disable' || !COMMAND_NAMES.some(n=>n===name)) return
   const path=resolve(import.meta.dirname,'../skills',name,'SKILL.md')
   return 'Research OS 会话入口 '+name+'。先读 '+path+'，按该技能处理本条任务。询问用法、引用示例或范围不明时只读。决定默认用 proposal 文字确认。不得调用系统窗口、外部程序或其他通道收集决定。'

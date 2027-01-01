@@ -25,11 +25,12 @@ import {
 const SKILLS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'skills')
 
 /** Three stages, three cross-stage skills, one maintenance skill. */
-const SKILL_NAMES = ['ros-check', 'ros-frame', 'ros-next', 'ros-present', 'ros-prove', 'ros-rebuild', 'ros-review', 'ros-save', 'ros-session']
+const SKILL_NAMES = ['ros', 'ros-check', 'ros-frame', 'ros-next', 'ros-present', 'ros-prove', 'ros-rebuild', 'ros-review', 'ros-save']
 /** Armed by /ros-project, never typed by a human: a different authority class. */
 const MAINTENANCE_SKILL_NAMES = ['ros-rebuild']
 const STAGE_SKILL_NAMES = ['ros-frame', 'ros-prove', 'ros-present']
 const RETIRED_COMMANDS = [
+  'ros-session',
   'ros-approve', 'ros-advance', 'ros-survey', 'ros-idea', 'ros-novelty',
   'ros-plan', 'ros-experiment', 'ros-writing', 'ros-rebuttal',
 ]
@@ -84,7 +85,7 @@ test('the read-only skills are next and check: no outputs, and the kernel blocks
   const catalog = loadCatalog()
   // Two read-only skills, for two different questions a human asks: what to do
   // next, and whether the text they are about to read is readable.
-  for (const name of ['ros-next', 'ros-check','ros-session']) {
+  for (const name of ['ros-next', 'ros-check','ros']) {
     const skill = catalog.skills.get(name)
     assert.ok(skill !== undefined)
     assert.equal(skill.readOnly, true)
@@ -129,7 +130,7 @@ test('every registered skill is startable by a command and vice versa', () => {
   assert.equal(Object.keys(SKILL_COMMANDS).length, catalog.human.length)
   assert.equal(COMMAND_NAMES.length,new Set(COMMAND_NAMES).size)
   assert.equal(COMMAND_AUTHORITY['ros-save'],'stage')
-  for(const name of ['ros','ros-session','ros-rule']) assert.equal(COMMAND_AUTHORITY[name],'read')
+  for(const name of ['ros','ros-rule']) assert.equal(COMMAND_AUTHORITY[name],'read')
   for(const name of ['ros-add-rule','ros-edit-rule','ros-drop-rule','ros-new','ros-rename','ros-move','ros-remove']){
     assert.equal(COMMAND_AUTHORITY[name],'human')
   }

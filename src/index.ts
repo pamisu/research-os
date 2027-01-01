@@ -54,6 +54,7 @@ import { readPlanState } from './kernel/records.js'
 import { RetireError, retireRoute } from './kernel/retire.js'
 import type { CommandTarget, CommandHost } from './commands/index.js'
 import type { CommandInvocation } from './commands/index.js'
+import { resumeContext } from './kernel/resume.js'
 import { COMMAND_NAMES, registerCommands } from './commands/index.js'
 import type { GateScope } from './policy/gate.js'
 import { inspect } from './policy/gate.js'
@@ -278,9 +279,8 @@ function currentSessionId(ctx: Context): string | undefined {
  * Prompt assembly and the gate both need it before awaiting anything, and both
  * only need the path: the mode is one `existsSync` away.
  */
-function workspacePathOf(ctx: Context, settings: Settings): string | undefined {
+function workspacePathOf(ctx: Context, settings: Settings, session=currentSessionId(ctx)): string | undefined {
   const registry = workspaceRegistryOf(ctx, settings)
-  const session = currentSessionId(ctx)
   const owner = session === undefined
     ? undefined
     : registry.list().find((item) => item.sessionIds.map(String).includes(session))
@@ -460,7 +460,7 @@ export const RESEARCH_OS_HINT = [
   '- Scheduling is the human\'s: never plan by stage duration or by "N days left, so skip X". A duration is admissible only when extrapolated from a recorded run (run.yaml `cost.wall_seconds`, or a measured number the human gave you) and you cite it; otherwise state resources (calls, data, compute, approvals) and let the human plan.',
   // Session memory is the one seam a new conversation cannot reconstruct from
   // the prompt: it is in the project, and the first skill start brings it.
-  '- 会话记忆：`handoff.md` 是每个阶段的必需交付，记着上一轮做到哪、卡在哪、下一步做什么；开工简报会带它。新会话开始先读 `handoff.md`（或让人敲 `/ros-session` 接手），收工前让人敲 `/ros-save` 记录一份。',
+  '- 新会话静默接手。首次处理研究任务时核对 research_context 中的交接、方案和本人要求，按需查最新证据。直接回答任务，不复述背景。只在影响任务时说明冲突。用 /ros 主动查看进展，/ros-save 保存交接。',
   `- Commands: ${COMMAND_NAMES.map((name) => `/${name}`).join(' ')}.`,
 ].join('\n')
 
@@ -613,6 +613,7 @@ export function apply(rootCtx: Context, config?: unknown): void {
   // reads, and `/ros-project new` is the only thing that creates it.
   interface PromptContextLike {
     systemPrompt: {
+      context?(provider:{name:string; order:number; interpolate:false; text:(input:{session?:{id?:string}})=>string}):()=>void
       section(section: {
         name: string
         order: number
@@ -622,6 +623,16 @@ export function apply(rootCtx: Context, config?: unknown): void {
   }
   ctx.inject(['systemPrompt'], (promptCtx) => {
     const prompt = promptCtx as unknown as PromptContextLike
+    prompt.systemPrompt.context?.({
+      name:'research-os-progress',order:890,interpolate:false,
+      text:({session})=>{
+        if (!session?.id) return ''
+        try {
+          const path=workspacePathOf(ctx,settings,String(session.id))
+          return path && workspaceMode(path)==='enforced'?resumeContext(path,'workspace'):''
+        } catch { return '' }
+      },
+    })
     prompt.systemPrompt.section({
       name: 'research-os',
       order: 890,

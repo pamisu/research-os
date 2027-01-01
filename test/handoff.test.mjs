@@ -156,7 +156,7 @@ test('the write channel accepts a handoff and refuses one that cannot be read', 
   }
 })
 
-test('every skill start carries the handoff, not only /ros-session', async () => {
+test('every skill start carries the handoff, not only /ros', async () => {
   const ws = await mkdtemp(join(tmpdir(), 'ros-handoff-ctx-'))
   try {
     await mkdir(join(ws, 'projects', 'p'), { recursive: true })
@@ -177,7 +177,7 @@ test('every skill start carries the handoff, not only /ros-session', async () =>
 })
 
 test('/ros routes the plain words about a handoff to the session skill', () => {
-  assert.equal(resolveRouterSkill('记一下交接', 'prove'), 'ros-session')
-  assert.equal(resolveRouterSkill('新会话，接手看看', 'present'), 'ros-session')
+  assert.equal(resolveRouterSkill('记一下交接', 'prove'), 'ros')
+  assert.equal(resolveRouterSkill('新会话，接手看看', 'present'), 'ros')
   assert.equal(resolveRouterSkill('把调研补完', 'frame'), 'ros-next')
 })

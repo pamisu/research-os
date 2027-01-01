@@ -23,7 +23,7 @@ import { isActiveRuling, readComparisons, readLessons, readPlanState, readRuling
 import type { NextAction, Stage, StageGate, StageIntegrity } from './stage.js'
 import { checkStage, nextAction, readStage, stageIntegrity } from './stage.js'
 import type { HandoffView } from './handoff.js'
-import { handoffAge, noHandoffLine, readHandoff, renderHandoffBrief } from './handoff.js'
+import { handoffProgress, handoffAge, noHandoffLine, readHandoff, renderHandoffBrief } from './handoff.js'
 
 export const SELECTION_PATH = '.research-os/current.json'
 
@@ -151,8 +151,10 @@ function renderText(context: Omit<ProjectContext, 'text'>): string {
   lines.push(`next=${next.kind}: ${clip(next.label, 60)}${next.detail === '' ? '' : ` — ${clip(next.detail)}`}`)
   // Session memory: the handoff is how a new session starts with the last one's
   // reasoning instead of nothing. It rides every skill start, not only
-  // /ros-session: the seamless case is the one where nobody remembers to ask.
+  // /ros: the seamless case is the one where nobody remembers to ask.
   if (handoff !== null) {
+    const progress=handoffProgress(handoff.text)
+    if (progress) lines.push('上次进展='+clip(progress,320))
     lines.push(...renderHandoffBrief(handoff))
   } else if (handoffError !== null) {
     lines.push(`handoff=(读不出来：${clip(handoffError, 90)})，用 /ros-save 重写一份`)
@@ -258,7 +260,7 @@ export async function buildContext(
     timeline,
     handoff,
     handoffError,
-    allowedSkills: [...new Set([next.skill, 'ros', 'ros-review', 'ros-session', 'ros-save'])],
+    allowedSkills: [...new Set([next.skill, 'ros', 'ros-review', 'ros-save'])],
     capabilities: [
       ...ARTIFACT_OWNERS.filter((owner) => stageOrder(owner.stage) <= stageOrder(stage)).map((owner) => owner.pattern),
       ...FIGURE_DIRS.filter((owner) => stageOrder(owner.stage) <= stageOrder(stage)).map((owner) => `${owner.pattern}/*`),
