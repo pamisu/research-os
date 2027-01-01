@@ -16303,12 +16303,6 @@ const readers = /* @__PURE__ */ new Set([
 	"research_gate",
 	"research_arxiv"
 ]);
-function skillHint(message) {
-	const name = /^\/(ros(?:-[a-z]+)*)(?=\s|$)/.exec(message.trim())?.[1];
-	if (!name || name === "ros-enable" || name === "ros-disable" || !COMMAND_NAMES.some((n) => n === name)) return;
-	const path = resolve(import.meta.dirname, "../skills", name, "SKILL.md");
-	return "Research OS 会话入口 " + name + "。先读 " + path + "，按该技能处理本条任务。询问用法、引用示例或范围不明时只读。决定默认用 proposal 文字确认。不得调用系统窗口、外部程序或其他通道收集决定。";
-}
 async function locate(root) {
 	for (let path = root;; path = dirname(path)) {
 		const read = await readRegistry(path);
@@ -16738,18 +16732,11 @@ async function serve() {
 				additionalContext: message
 			} } : {})
 		}] });
-		if (args.event === "UserPromptSubmit" && typeof args.message === "string") {
-			const hint = skillHint(args.message);
-			let background = "";
-			if (typeof args.cwd === "string" && isAbsolute(args.cwd) && restored.get(thread) !== args.cwd) {
-				background = resumeContext(args.cwd, "project");
-				if (restored.size >= 128) restored.delete(restored.keys().next().value);
-				restored.set(thread, args.cwd);
-			}
-			if (hint || !draft && background) {
-				drafts.delete(thread);
-				return sendHook([hint, background].filter(Boolean).join("\n"));
-			}
+		if (args.event === "UserPromptSubmit" && typeof args.cwd === "string" && isAbsolute(args.cwd) && restored.get(thread) !== args.cwd) {
+			const background = resumeContext(args.cwd, "project");
+			if (restored.size >= 128) restored.delete(restored.keys().next().value);
+			restored.set(thread, args.cwd);
+			if (!draft && background) return sendHook(background);
 		}
 		if (!draft) return sendHook();
 		drafts.delete(thread);
@@ -16870,7 +16857,7 @@ async function serve() {
 				capabilities: { tools: {} },
 				serverInfo: {
 					name: "research_os",
-					version: "0.5.3"
+					version: "0.5.4"
 				}
 			});
 		} else if (method === "ping") reply(id, {});

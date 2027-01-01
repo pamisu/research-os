@@ -417,7 +417,7 @@ test('form decisions confirm an AI batch once, or accept manually entered lines'
   assert.equal(rules().length,before+4)
 })
 
-test('Codex routes only direct skill tokens, with no authority or fallback form',async t=>{
+test('Codex treats slash commands as plain text without selecting a skill or a form',async t=>{
   const {root,ws}=await fixture(t)
   const {request,receive}=await connect(t,ws,{elicitation:{form:{}}})
   let id=10
@@ -426,11 +426,11 @@ test('Codex routes only direct skill tokens, with no authority or fallback form'
       arguments:{event:'UserPromptSubmit',session:'local',turn:String(id),cwd:root,message}})
     return JSON.parse((await receive()).result.content[0].text).hookSpecificOutput?.additionalContext
   }
-  for (const text of ['/ros-prove 分析结果','/ros-prove　分析结果'])
-    assert.match(await route(text),/ros-prove.*SKILL.md/)
-  for (const text of ['ros-prove','／ros-prove 分析','/ros-session','解释 /ros-pass','/ros-pass!','/ros-unknown','/ros-enable','确认'])
+  const first=await route('/ros-prove 分析结果')
+  assert.match(first,/静默接手/)
+  assert.doesNotMatch(first,/SKILL.md|会话入口/)
+  for (const text of ['/ros','/ros-save','/ros-pass','/ros-prove 分析结果','ros-prove','／ros-prove 分析','/ros-session','确认'])
     assert.equal(await route(text),undefined)
-  assert.match(await route('/ros-pass'),/只读/)
   assert.equal(load(read(root,'project.yaml')).stage,'prove')
 })
 
@@ -448,7 +448,9 @@ test('a plain first message restores only the registered project, once per threa
   assert.match(first,/静默接手.*\n.*立题段完成/)
   assert.doesNotMatch(first,/SKILL.md|会话入口/)
   assert.equal(await prompt(root),undefined)
-  assert.match(await prompt(root,'other','/ros'),/会话入口 ros。.*SKILL.md.*\n.*静默接手/)
+  const other=await prompt(root,'other','/ros')
+  assert.match(other,/静默接手/)
+  assert.doesNotMatch(other,/会话入口|SKILL.md/)
   assert.equal(await prompt(ws),undefined)
   assert.match(await prompt(root),/立题段完成/)
   assert.equal(await prompt(root,'local','ros-prove'),undefined)

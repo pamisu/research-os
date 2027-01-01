@@ -3,7 +3,7 @@ import { readFile, realpath } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { load } from 'js-yaml'
 import { projectRootsOf, registerResearchTools } from '../index.js'
-import { COMMAND_NAMES, registerCommands, type CommandDefinition } from '../commands/index.js'
+import { registerCommands, type CommandDefinition } from '../commands/index.js'
 import { normalizeProjectRoot, readRegistry } from '../registry.js'
 import { claim, currentPermit, disarm } from '../policy/active.js'
 import { canonicalTarget } from '../policy/gate.js'
@@ -22,15 +22,6 @@ type Call = {tool: string; args: Record<string, unknown>}
 type Batch = {command:string; calls:Call[]}
 const writers = new Set(['research_write_artifact','research_run','research_write_figure','research_compile','research_retire'])
 const readers = new Set(['research_state','research_context','research_gate','research_arxiv'])
-
-// Installed MCP entry lives in <plugin>/runtime. A prompt can select a
-// packaged skill, never an arbitrary path or a write permit.
-export function skillHint(message:string) {
-  const name=/^\/(ros(?:-[a-z]+)*)(?=\s|$)/.exec(message.trim())?.[1]
-  if (!name || name==='ros-enable' || name==='ros-disable' || !COMMAND_NAMES.some(n=>n===name)) return
-  const path=resolve(import.meta.dirname,'../skills',name,'SKILL.md')
-  return 'Research OS 会话入口 '+name+'。先读 '+path+'，按该技能处理本条任务。询问用法、引用示例或范围不明时只读。决定默认用 proposal 文字确认。不得调用系统窗口、外部程序或其他通道收集决定。'
-}
 
 async function locate(root:string) {
   // Resolve by directory. Never borrow the last project selected by another UI.

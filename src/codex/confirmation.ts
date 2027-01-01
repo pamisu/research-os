@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline'
 import { isAbsolute, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { runHost, skillHint, resumeContext } from './host.js'
+import { runHost, resumeContext } from './host.js'
 import { proposalSchema } from './proposal.js'
 
 export type AskDecision = (message:string, field?:{choices?:string[]})=>Promise<string | null>
@@ -107,20 +107,13 @@ export async function serve() {
     const sendHook=(message?:string)=>reply(id,{content:[{type:'text',text:JSON.stringify(message ? {
       hookSpecificOutput:{hookEventName:'UserPromptSubmit',additionalContext:message},
     }:{})}]})
-    // Only the user's own first token selects a skill. Routing alone never
-    // arms a permit or executes a command, including a stage decision.
-    if (args.event==='UserPromptSubmit' && typeof args.message==='string') {
-      const hint=skillHint(args.message)
-      let background=''
-      if (typeof args.cwd==='string' && isAbsolute(args.cwd) && restored.get(thread)!==args.cwd) {
-        background=resumeContext(args.cwd,'project')
-        if (restored.size>=128) restored.delete(restored.keys().next().value!)
-        restored.set(thread,args.cwd)
-      }
-      if (hint || (!draft && background)) {
-        drafts.delete(thread)
-        return sendHook([hint,background].filter(Boolean).join('\n'))
-      }
+    // Only the native skill picker selects skills. Prompt text never routes commands.
+    if (args.event==='UserPromptSubmit' && typeof args.cwd==='string' &&
+        isAbsolute(args.cwd) && restored.get(thread)!==args.cwd) {
+      const background=resumeContext(args.cwd,'project')
+      if (restored.size>=128) restored.delete(restored.keys().next().value!)
+      restored.set(thread,args.cwd)
+      if (!draft && background) return sendHook(background)
     }
     if (!draft) return sendHook()
     drafts.delete(thread)
@@ -220,7 +213,7 @@ export async function serve() {
     if (method==='initialize') {
       const cap=(params?.capabilities as {elicitation?:{form?:object}})?.elicitation
       forms=cap?.form ? 'form' : cap && Object.keys(cap).length===0 ? 'legacy' : false
-      reply(id,{protocolVersion:params?.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'research_os',version:'0.5.3'}})
+      reply(id,{protocolVersion:params?.protocolVersion,capabilities:{tools:{}},serverInfo:{name:'research_os',version:'0.5.4'}})
     } else if (method==='ping') reply(id,{})
     else if (method==='resources/list') reply(id,{resources:[]})
     else if (method==='resources/templates/list') reply(id,{resourceTemplates:[]})

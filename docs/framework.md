@@ -1958,8 +1958,8 @@ projects:
 | 文件 | 行数 | 职责 |
 |---|---|---|
 | `src/index.ts` | 2,023 | 插件装配：设置解析、技能目录、提示段、命令包装、门禁钩子、permit 钩子、11 条路由、13 个工具 |
-| `src/codex/host.ts` | 245 | 按目录定位项目，复用研究命令和工具 |
-| `src/codex/confirmation.ts` | 239 | Codex 会话内提交、取消和研究者决定 |
+| `src/codex/host.ts` | 236 | 按目录定位项目，复用研究命令和工具 |
+| `src/codex/confirmation.ts` | 232 | Codex 会话内提交、取消和研究者决定 |
 | `src/codex/ros.ts` | 17 | 启动会话工具或只读查询 |
 | `src/codex/reader.ts` | 537 | 读取项目、实验与文献 |
 | `src/codex/scope.ts` | 14 | 区分科研目录与插件目录 |
@@ -2067,7 +2067,7 @@ projects:
 | 文件 | 条数 | 覆盖 |
 |---|---|---|
 | `test/client-cards.test.mjs` | 119 | 工作台卡片 |
-| `test/codex-host.test.mjs` | 492 | 会话确认与正式操作 |
+| `test/codex-host.test.mjs` | 494 | 会话确认与正式操作 |
 | `test/codex-reader.test.mjs` | 241 | 项目只读查询 |
 | `test/codex-work.test.mjs` | 204 | 讨论、交接与项目连接 |
 | `test/contract-join.test.mjs` | 85 | 合同关联 |

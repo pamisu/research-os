@@ -1,6 +1,6 @@
 {
   "name": "research-os",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "hooks": "./hooks/hooks.json",
   "mcpServers": "./.mcp.json",
   "description": "新建和迁移科研项目，查新、改进方法、执行实验、写作和交接。",
