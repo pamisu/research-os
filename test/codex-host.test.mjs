@@ -157,6 +157,42 @@ test('legacy form capability omits mode and reports decline without assuming use
   assert.equal(load(read(root,'project.yaml')).stage,'frame')
 })
 
+test('Codex Goal and implemented plans restrict each submission independently', {timeout:30000}, async t=>{
+  const {root,ws}=await fixture(t)
+  const {request,receive}=await connect(t,ws,{})
+  let id=10
+  const run=async (execution,command,calls)=>{
+    request(++id,'tools/call',{name:'research_submit',arguments:{directory:root,command,calls,execution}})
+    const reply=await receive()
+    assert.equal(reply.id,id)
+    return reply.result
+  }
+  const goal={source:'goal'}, plan={source:'plan'}
+  const experiment={tool:'research_run',args:{experiment:'e1',command:'node -e "console.log(42)"'}}
+  const before=read(root,'project.yaml')
+  const ledger=()=>existsSync(join(root,'ledger/events.jsonl'))?read(root,'ledger/events.jsonl'):''
+  const initial=ledger()
+  for (const source of [null,{}, {source:'persistent'}, {...plan,allow_run:'true'}, {...goal,extra:true}])
+    assert.match((await run(source,'/ros-prove',[experiment])).content[0].text,/自主提交须/)
+  for (const command of ['/ros-pass','/ros-new id id','/ros-adopt id id','/ros-rebuild 适配','/ros-add-rule'])
+    assert.match((await run(goal,command,[])).content[0].text,/自主任务只允许/)
+  assert.match((await run(plan,'/ros-prove',[{tool:'research_retire',args:{}}])).content[0].text,/清退/)
+  assert.ok((await run(goal,'/ros-prove',[write('rulings/rulings.yaml','x')])).isError)
+  assert.match((await run(plan,'/ros-prove',[experiment])).content[0].text,/预算/)
+  assert.equal(ledger(),initial)
+  assert.equal(read(root,'project.yaml'),before)
+  const result=await run({...goal,allow_run:true},'/ros-prove',[experiment])
+  assert.match(result.content[0].text,/42/)
+  assert.ok(!result.isError)
+  const after=ledger()
+  assert.match((await run(goal,'/ros-prove',[experiment])).content[0].text,/预算/)
+  assert.equal(ledger(),after)
+  const saved=await run(plan,'/ros-save',[write('handoff.md',read(root,'handoff.md')+'\n计划已执行。')])
+  assert.ok(!saved.isError,saved.content[0].text)
+  assert.match(read(root,'handoff.md'),/计划已执行/)
+  assert.match(ledger().slice(after.length),/artifact.write/)
+})
+
 test('Codex asks only for human decisions and ignores stale or invalid replies', {timeout:30000}, async t=>{
   const {root,ws}=await fixture(t,'frame-ready')
   const {request,send,receive}=await connect(t,ws,{elicitation:{form:{}}})

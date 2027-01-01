@@ -18,7 +18,8 @@ import type { ReviewedRule } from '../commands/requirements.js'
 
 type Tool = Parameters<Parameters<typeof registerResearchTools>[0]['register']>[0]
 type Call = {tool: string; args: Record<string, unknown>}
-type Batch = {command:string; calls:Call[]}
+type Batch = {command:string; calls:Call[]; execution?:{source:'goal'|'plan';allow_run?:boolean}}
+const researchCommand = /^\/ros-(frame|prove|present|save|review)$/
 const writers = new Set(['research_write_artifact','research_run','research_write_figure','research_compile','research_retire'])
 const readers = new Set(['research_state','research_context','research_gate','research_arxiv'])
 
@@ -58,11 +59,23 @@ async function revision(root:string, registry:string) {
 function parseBatch(input:string):Batch {
   const b = JSON.parse(input)
   if (!b || typeof b.command!=='string' || !Array.isArray(b.calls) ||
-      Object.keys(b).some(k=>!['command','calls'].includes(k)) ||
+      Object.keys(b).some(k=>!['command','calls','execution'].includes(k)) ||
       b.calls.some((c:Call)=>!c || !writers.has(c.tool) || !c.args || typeof c.args!=='object' ||
         Array.isArray(c.args) || Object.keys(c).some(k=>!['tool','args'].includes(k)) ||
         ['skill','project','workspace','schema'].some(k=>k in c.args)))
     throw Error('请提交 command 和 calls。每项包含 tool 与 args。身份、项目和格式由框架确定。')
+  // Codex checks the live task. This declaration only narrows a single batch.
+  if ('execution' in b) {
+    const e=b.execution
+    if (!e || !['goal','plan'].includes(e.source) ||
+        Object.keys(e).some(k=>k!=='source' && k!=='allow_run') ||
+        ('allow_run' in e && typeof e.allow_run!=='boolean'))
+      throw Error('自主提交须说明当前执行的 Goal 或已确认执行的计划。')
+    if (!researchCommand.test(b.command) || b.calls.some((c:Call)=>c.tool==='research_retire'))
+      throw Error('自主任务只允许科研写作、实证、评审和交接。项目管理、清退与本人决定须另行显式发起。')
+    if (b.calls.some((c:Call)=>c.tool==='research_run') && e.allow_run!==true)
+      throw Error('请核对任务是否授权运行实验和剩余预算。仅设计实验时不得运行。')
+  }
   return b
 }
 
@@ -186,7 +199,7 @@ export async function runHost(directory:string, action:string, input:string, ask
   }
   const rewrite = line===rebuild+' --rewrite'
   const maintenance = rewrite || line===rebuild
-  if (setup ? calls.length>0 : !maintenance && (!/^\/ros-(frame|prove|present|save|review)$/.test(line) || !calls.length))
+  if (setup ? calls.length>0 : !maintenance && (!researchCommand.test(line) || !calls.length))
     throw Error('请提交当前项目的阶段、交接、评审或迁移命令。新建与接管单独提交。')
   if (rewrite && !calls.length) throw Error('请附上整理好的文稿。仅预览请用 preview。')
   const skill = maintenance?'ros-rebuild':line.slice(1)

@@ -16197,6 +16197,7 @@ async function prepareDecision(t, data, title) {
 	};
 }
 // lib/types/codex/host.js
+const researchCommand = /^\/ros-(frame|prove|present|save|review)$/;
 const writers = /* @__PURE__ */ new Set([
 	"research_write_artifact",
 	"research_run",
@@ -16257,12 +16258,22 @@ async function revision(root, registry) {
 }
 function parseBatch(input) {
 	const b = JSON.parse(input);
-	if (!b || typeof b.command !== "string" || !Array.isArray(b.calls) || Object.keys(b).some((k) => !["command", "calls"].includes(k)) || b.calls.some((c) => !c || !writers.has(c.tool) || !c.args || typeof c.args !== "object" || Array.isArray(c.args) || Object.keys(c).some((k) => !["tool", "args"].includes(k)) || [
+	if (!b || typeof b.command !== "string" || !Array.isArray(b.calls) || Object.keys(b).some((k) => ![
+		"command",
+		"calls",
+		"execution"
+	].includes(k)) || b.calls.some((c) => !c || !writers.has(c.tool) || !c.args || typeof c.args !== "object" || Array.isArray(c.args) || Object.keys(c).some((k) => !["tool", "args"].includes(k)) || [
 		"skill",
 		"project",
 		"workspace",
 		"schema"
 	].some((k) => k in c.args))) throw Error("请提交 command 和 calls。每项包含 tool 与 args。身份、项目和格式由框架确定。");
+	if ("execution" in b) {
+		const e = b.execution;
+		if (!e || !["goal", "plan"].includes(e.source) || Object.keys(e).some((k) => k !== "source" && k !== "allow_run") || "allow_run" in e && typeof e.allow_run !== "boolean") throw Error("自主提交须说明当前执行的 Goal 或已确认执行的计划。");
+		if (!researchCommand.test(b.command) || b.calls.some((c) => c.tool === "research_retire")) throw Error("自主任务只允许科研写作、实证、评审和交接。项目管理、清退与本人决定须另行显式发起。");
+		if (b.calls.some((c) => c.tool === "research_run") && e.allow_run !== true) throw Error("请核对任务是否授权运行实验和剩余预算。仅设计实验时不得运行。");
+	}
 	return b;
 }
 async function runHost(directory, action, input, ask, emit, signal, review) {
@@ -16407,7 +16418,7 @@ async function runHost(directory, action, input, ask, emit, signal, review) {
 	if (line === "/ros-save" && (calls.length !== 1 || calls[0].tool !== "research_write_artifact" || calls[0].args.path !== "handoff.md" || typeof calls[0].args.content !== "string")) throw Error("保存交接只能提交一份 handoff.md。");
 	const rewrite = line === rebuild + " --rewrite";
 	const maintenance = rewrite || line === rebuild;
-	if (setup ? calls.length > 0 : !maintenance && (!/^\/ros-(frame|prove|present|save|review)$/.test(line) || !calls.length)) throw Error("请提交当前项目的阶段、交接、评审或迁移命令。新建与接管单独提交。");
+	if (setup ? calls.length > 0 : !maintenance && (!researchCommand.test(line) || !calls.length)) throw Error("请提交当前项目的阶段、交接、评审或迁移命令。新建与接管单独提交。");
 	if (rewrite && !calls.length) throw Error("请附上整理好的文稿。仅预览请用 preview。");
 	const skill = maintenance ? "ros-rebuild" : line.slice(1);
 	const drafts = /* @__PURE__ */ new Map();
@@ -16465,7 +16476,7 @@ const directory = {
 };
 const tools = [{
 	name: "research_submit",
-	description: "仅在研究者显式调用对应技能并明确授权后执行。普通聊天不得提交。仅提交本项目、本次任务的操作。预览和讨论不用。先读插件 OPERATIONS.md。插件故障只报告，不修改框架或安装副本。",
+	description: "先读 research 技能和插件 OPERATIONS.md。默认仅在本人显式选择对应技能后提交。执行当前有效的 Codex Goal 或本人已要求实施的原生计划时，按任务范围选择科研操作，必须传 execution。规划、讨论和预览不得提交。插件故障只报告。",
 	inputSchema: {
 		type: "object",
 		additionalProperties: false,
@@ -16479,6 +16490,23 @@ const tools = [{
 			command: {
 				type: "string",
 				description: "如 /ros-prove、/ros-save、/ros-rebuild 改写"
+			},
+			execution: {
+				type: "object",
+				additionalProperties: false,
+				required: ["source"],
+				description: "仅自主提交时填写。每批重新核对当前任务与项目。显式技能省略此项。",
+				properties: {
+					source: {
+						type: "string",
+						enum: ["goal", "plan"],
+						description: "正在执行的 Goal 或本人已要求实施的 Codex 计划。"
+					},
+					allow_run: {
+						type: "boolean",
+						description: "仅本批含研究者已授权且预算允许的实验运行时填 true。"
+					}
+				}
 			},
 			calls: {
 				type: "array",
@@ -16682,7 +16710,8 @@ async function serve() {
 			if (args.confirmation !== void 0 && args.confirmation !== "chat" && args.confirmation !== "form") throw Error("请先提供候选内容和有效确认方式。");
 			const input = decision ? "" : JSON.stringify({
 				command: args.command,
-				calls: args.calls
+				calls: args.calls,
+				execution: args.execution
 			});
 			const directory = args.directory;
 			await runHost(directory, decision ? "human" : "submit", input, ask, (text) => out.push(text), controller.signal, decision && args.proposal !== void 0 ? {

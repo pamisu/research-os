@@ -12,9 +12,15 @@ const directory = {type:'string',description:'当前项目绝对目录。仅新�
 const tools = [
   {
     name:'research_submit',
-    description:'仅在研究者显式调用对应技能并明确授权后执行。普通聊天不得提交。仅提交本项目、本次任务的操作。预览和讨论不用。先读插件 OPERATIONS.md。插件故障只报告，不修改框架或安装副本。',
+    description:'先读 research 技能和插件 OPERATIONS.md。默认仅在本人显式选择对应技能后提交。执行当前有效的 Codex Goal 或本人已要求实施的原生计划时，按任务范围选择科研操作，必须传 execution。规划、讨论和预览不得提交。插件故障只报告。',
     inputSchema:{type:'object',additionalProperties:false,required:['directory','command','calls'],properties:{
       directory, command:{type:'string',description:'如 /ros-prove、/ros-save、/ros-rebuild 改写'},
+      execution:{type:'object',additionalProperties:false,required:['source'],
+        description:'仅自主提交时填写。每批重新核对当前任务与项目。显式技能省略此项。',
+        properties:{
+          source:{type:'string',enum:['goal','plan'],description:'正在执行的 Goal 或本人已要求实施的 Codex 计划。'},
+          allow_run:{type:'boolean',description:'仅本批含研究者已授权且预算允许的实验运行时填 true。'},
+        }},
       calls:{type:'array',items:{type:'object',additionalProperties:false,required:['tool','args'],properties:{
         tool:{type:'string',enum:['research_write_artifact','research_run','research_write_figure','research_compile','research_retire']},
         args:{type:'object',description:'该工具的参数，省略由框架提供的身份、项目和格式。'},
@@ -159,7 +165,7 @@ export async function serve() {
         throw Error('请用 proposal 提交候选内容，默认在会话中用文字确认。未打开表单，未修改项目。')
       if (args.confirmation!==undefined && args.confirmation!=='chat' && args.confirmation!=='form')
         throw Error('请先提供候选内容和有效确认方式。')
-      const input=decision?'':JSON.stringify({command:args.command,calls:args.calls})
+      const input=decision?'':JSON.stringify({command:args.command,calls:args.calls,execution:args.execution})
       const directory=args.directory
       await runHost(directory,decision?'human':'submit',input,ask,text=>out.push(text),controller.signal,
         decision && args.proposal!==undefined ? {
