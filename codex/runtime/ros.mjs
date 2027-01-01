@@ -16870,7 +16870,7 @@ async function serve() {
 				capabilities: { tools: {} },
 				serverInfo: {
 					name: "research_os",
-					version: "0.5.2"
+					version: "0.5.3"
 				}
 			});
 		} else if (method === "ping") reply(id, {});
