@@ -9,7 +9,7 @@
 回答里要写清现在缺什么、下一步是什么，也就是还缺什么才能推进。
 
 ## Do
-1. 调 `research_skill_start({skill: "ros-next"})`。简报里的字段就是全部事实：`stage`、`gate`、`plan` 版本、`missing`、`stale`、`comparisons`、`rulings`、`lessons`、`handoff`、`recent`。
+1. 调 `research_skill_start({skill: "ros-next"})`。查看简报中的项目状态：`stage`、`gate`、`plan` 版本、`missing`、`stale`、`comparisons`、`rulings`、`lessons`、`recent`。
 2. 需要细节再读文件（`research_context`、`research_state`，或直接读 `plan.md`、`handoff.md`、`ledger/events.jsonl` 尾部），不凭印象。
 3. 问操作时查阶段、门禁、交接和缺项，给出能直接使用的命令及理由。只有人能推进阶段。
 4. 问研究方向时读实验判决与对照条件，结合研究者的目标分析。即使当前文件齐全，仍要说明最值得解决的问题。

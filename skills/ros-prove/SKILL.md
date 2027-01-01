@@ -8,7 +8,7 @@
 做多少都在回复末尾报三行：这次写了什么、还缺什么、下一步（与 `/ros-next` 一致）。
 
 ## Do
-1. 调 `research_skill_start({skill: "ros-prove"})`。读 `plan.md`（`version`）、`experiments/*/prereg.yaml`、`claims/claims.yaml`、`evidence/frozen.yaml`。已有的 prereg 是承诺，不是草稿。简报里的 `handoff=` 行是上一轮留下的下一步与悬而未决，先看它再动手。
+1. 调 `research_skill_start({skill: "ros-prove"})`。读 `plan.md`（`version`）、`experiments/*/prereg.yaml`、`claims/claims.yaml`、`evidence/frozen.yaml`。已有的 prereg 是承诺，不是草稿。若要接续上次工作，调用 `research_context` 核对交接和当前证据。独立分析时先读原始材料。
 2. 先读 `../references/ros-baseline.md`，核查同问题已发表的强方法，记录能否同条件复现。预注册 → `experiments/<id>/prereg.yaml`：`distinguish` 写 `{pair: [两条解释 id], how: 怎么分开}`、预测、支持与失败阈值（从 `plan.md` 抄，不重拍）、数据与划分、基线、指标、预算、停止条件、`based_on_plan`。往下走：阈值与 `plan.md` 一致，并先说清哪个结果算失败。反例表每一行在这里变成一个实验配置，每个组件一条去掉它的运行。
 3. 跑 → `config.yaml`、`run.py`，命令交给 `research_run`：它起进程、记退出码与用时、算输入输出 sha256、写 `run.yaml` 的 machine 段。命令与预算先写在回复里，消耗新付费资源前请求授权。带 `machine:` 的 `run.yaml` 不许手改，只能重跑覆盖；seed、成本备注、失败说明写进它保留的字段。
 4. 结果 → `results.json`：metrics、denominators、per_fold 与 fold_split、versions、cost。写 `per_fold` 就必须写 `fold_split`（一句话说清一折是哪个子集），少于两个点不收；不能切分的测量就别写 `per_fold`，把「为什么只有一份」写进判决的边界节。保留失败运行，不挑结果；把它写进 `run.yaml` 的 `outputs` 并附真实 sha256，不在 `outputs` 里的结果等于手打。本段到原始数据为止，不出图。

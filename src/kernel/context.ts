@@ -138,7 +138,7 @@ function versionTag(value: number | null): string {
   return value === null ? 'v?' : `v${String(value)}`
 }
 
-function renderText(context: Omit<ProjectContext, 'text'>): string {
+function renderText(context: Omit<ProjectContext, 'text'>, includeHandoff: boolean): string {
   const { project, gate, plan, rulings, lessons, next, integrity, timeline, handoff, handoffError } = context
   const lines: string[] = []
 
@@ -149,16 +149,13 @@ function renderText(context: Omit<ProjectContext, 'text'>): string {
     ? 'plan=none'
     : `plan=v${String(plan.version)} as_of=${plan.asOf ?? '(缺 as_of)'}`)
   lines.push(`next=${next.kind}: ${clip(next.label, 60)}${next.detail === '' ? '' : ` — ${clip(next.detail)}`}`)
-  // Session memory: the handoff is how a new session starts with the last one's
-  // reasoning instead of nothing. It rides every skill start, not only
-  // /ros: the seamless case is the one where nobody remembers to ask.
   if (handoff !== null) {
     const progress=handoffProgress(handoff.text)
     if (progress) lines.push('上次进展='+clip(progress,320))
     lines.push(...renderHandoffBrief(handoff))
   } else if (handoffError !== null) {
     lines.push(`handoff=(读不出来：${clip(handoffError, 90)})，用 /ros-save 重写一份`)
-  } else if (timeline.total > 0) {
+  } else if (includeHandoff && timeline.total > 0) {
     lines.push(noHandoffLine())
   }
 
@@ -219,6 +216,7 @@ function renderText(context: Omit<ProjectContext, 'text'>): string {
 export async function buildContext(
   workspace: { id: string; path: string; title: string },
   entry: ProjectEntry,
+  skill?: string,
 ): Promise<ProjectContext> {
   const info = await normalizeProjectRoot(workspace.path, entry.root)
   const root = info.absolute
@@ -235,7 +233,9 @@ export async function buildContext(
   const timeline = await readEvents(root, 30)
   const integrity = await stageIntegrity(root, timeline)
   const next = nextAction(stage, gate)
-  const handoffRead = await readHandoff(root)
+  // Explicit context queries and progress / save requests need prior work.
+  const includeHandoff = skill === undefined || skill === 'ros' || skill === 'ros-save'
+  const handoffRead = includeHandoff ? await readHandoff(root) : { handoff: null, errors: [] }
   const handoff = handoffRead.handoff === null
     ? null
     : handoffAge(handoffRead.handoff, { stage, planVersion: plan.version, events: timeline.events, total: timeline.total }).view
@@ -269,10 +269,10 @@ export async function buildContext(
     ],
     forbid: [...FORBID],
   }
-  const discussion = await lstat(resolve(root,'other/assets/research-discussion.md')).catch(() => null)
+  const discussion = includeHandoff ? await lstat(resolve(root,'other/assets/research-discussion.md')).catch(() => null) : null
   const hint = discussion?.isFile() && discussion.nlink === 1
     ? '\n上次讨论在 other/assets/research-discussion.md。核对当前方案与交接后再参考。未执行的建议不能当成实验或裁决。' : ''
-  return { ...context, text: renderText(context) + hint }
+  return { ...context, text: renderText(context, includeHandoff) + hint }
 }
 
 export function workspaceTitle(path: string): string {

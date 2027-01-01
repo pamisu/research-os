@@ -8,7 +8,7 @@
 做多少都在回复末尾报三行：这次写了什么、还缺什么、下一步（与 `/ros-next` 一致）。
 
 ## Do
-1. 调 `research_skill_start({skill: "ros-present"})`。读 `claims/claims.yaml`、`paper/claims-map.yaml`、`evidence/frozen.yaml`、`plan.md`、`comparisons/_targets.yaml` 与已有对照卡、`experiments/*/verdict.md`。简报里的 `handoff=` 行是上一轮留下的下一步与悬而未决，先看它再动手。
+1. 调 `research_skill_start({skill: "ros-present"})`。读 `claims/claims.yaml`、`paper/claims-map.yaml`、`evidence/frozen.yaml`、`plan.md`、`comparisons/_targets.yaml` 与已有对照卡、`experiments/*/verdict.md`。若要接续上次工作，调用 `research_context` 核对交接和当前证据。独立分析时先读原始材料。
 2. 大纲 → `paper/claims-map.yaml`：章节树 + 每节承载哪条 claim。没有 claim 支撑的节删掉，没有节承载的 claim 补写或降级。节名与节数按投稿模板定（Method/Methodology、Experiments/Results 都行），不必和写作卡一字不差。同时写 `paper/venue.yaml`（`venue`、`pages`，可加 `body_words`）：篇幅由投稿定，卡里的占比只是参考。往下走：每条 supported 的 claim 都有节，每个一级小节都有 claim。
 3. 逐节写 → `paper/main.tex`，用 `cards/writing.yaml`，写完立即编译，能编译再继续。只写 supported／pending，pending 写成「待验证」；`contested` 的主张不许进正文，它挡成稿；正文每个数字从 `evidence/frozen.yaml` 抄，不出现没有分母的数。一图一 claim、可从聚合结果复现，图只落 `paper/figures/`；引用逐条核验，查不到的一律删或标「未核验」。
 4. **对照（硬步骤，不许跳过）**：每写完一节，开一张对照卡 `comparisons/<id>.yaml`，用 `cards/comparison.yaml`（`at` 写写作、`supports` 写这一节），对照三篇固定工作的同名小节。往下走：每个一级小节至少一张对照卡，`diff` 里没有「更好/更全面/更创新」，`check` 指向表号／图号／路径。

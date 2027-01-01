@@ -57,5 +57,5 @@ export declare function buildContext(workspace: {
     id: string;
     path: string;
     title: string;
-}, entry: ProjectEntry): Promise<ProjectContext>;
+}, entry: ProjectEntry, skill?: string): Promise<ProjectContext>;
 export declare function workspaceTitle(path: string): string;

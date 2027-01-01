@@ -39,4 +39,3 @@ export interface LedgerRead {
 }
 /** Read the ledger tail, newest last. Malformed lines are counted, never thrown. */
 export declare function readEvents(root: string, limit?: number): Promise<LedgerRead>;
-export declare function parseEvents(text: string, limit: number): LedgerRead;

@@ -426,15 +426,13 @@ test('Codex treats slash commands as plain text without selecting a skill or a f
       arguments:{event:'UserPromptSubmit',session:'local',turn:String(id),cwd:root,message}})
     return JSON.parse((await receive()).result.content[0].text).hookSpecificOutput?.additionalContext
   }
-  const first=await route('/ros-prove 分析结果')
-  assert.match(first,/静默接手/)
-  assert.doesNotMatch(first,/SKILL.md|会话入口/)
+  assert.equal(await route('/ros-prove 分析结果'),undefined)
   for (const text of ['/ros','/ros-save','/ros-pass','/ros-prove 分析结果','ros-prove','／ros-prove 分析','/ros-session','确认'])
     assert.equal(await route(text),undefined)
   assert.equal(load(read(root,'project.yaml')).stage,'prove')
 })
 
-test('a plain first message restores only the registered project, once per thread and directory',async t=>{
+test('ordinary messages never inject project data, including new threads and directory changes',async t=>{
   const {root,ws}=await fixture(t,'frame-ready')
   const {request,receive}=await connect(t,ws,{})
   let id=20
@@ -444,15 +442,11 @@ test('a plain first message restores only the registered project, once per threa
     return JSON.parse((await receive()).result.content[0].text).hookSpecificOutput?.additionalContext
   }
   assert.equal(await prompt(ws),undefined)
-  const first=await prompt(root)
-  assert.match(first,/静默接手.*\n.*立题段完成/)
-  assert.doesNotMatch(first,/SKILL.md|会话入口/)
   assert.equal(await prompt(root),undefined)
-  const other=await prompt(root,'other','/ros')
-  assert.match(other,/静默接手/)
-  assert.doesNotMatch(other,/会话入口|SKILL.md/)
+  assert.equal(await prompt(root,'other','/ros'),undefined)
   assert.equal(await prompt(ws),undefined)
-  assert.match(await prompt(root),/立题段完成/)
+  assert.equal(await prompt(root),undefined)
+  assert.match(await call(root,'research_context'),/立题段完成/)
   assert.equal(await prompt(root,'local','ros-prove'),undefined)
   assert.equal(load(read(root,'project.yaml')).stage,'frame')
 })

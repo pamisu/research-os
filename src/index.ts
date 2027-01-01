@@ -54,7 +54,6 @@ import { readPlanState } from './kernel/records.js'
 import { RetireError, retireRoute } from './kernel/retire.js'
 import type { CommandTarget, CommandHost } from './commands/index.js'
 import type { CommandInvocation } from './commands/index.js'
-import { resumeContext } from './kernel/resume.js'
 import { COMMAND_NAMES, registerCommands } from './commands/index.js'
 import type { GateScope } from './policy/gate.js'
 import { inspect } from './policy/gate.js'
@@ -279,7 +278,8 @@ function currentSessionId(ctx: Context): string | undefined {
  * Prompt assembly and the gate both need it before awaiting anything, and both
  * only need the path: the mode is one `existsSync` away.
  */
-function workspacePathOf(ctx: Context, settings: Settings, session=currentSessionId(ctx)): string | undefined {
+function workspacePathOf(ctx: Context, settings: Settings): string | undefined {
+  const session = currentSessionId(ctx)
   const registry = workspaceRegistryOf(ctx, settings)
   const owner = session === undefined
     ? undefined
@@ -460,7 +460,7 @@ export const RESEARCH_OS_HINT = [
   '- Scheduling is the human\'s: never plan by stage duration or by "N days left, so skip X". A duration is admissible only when extrapolated from a recorded run (run.yaml `cost.wall_seconds`, or a measured number the human gave you) and you cite it; otherwise state resources (calls, data, compute, approvals) and let the human plan.',
   // Session memory is the one seam a new conversation cannot reconstruct from
   // the prompt: it is in the project, and the first skill start brings it.
-  '- 新会话静默接手。首次处理研究任务时核对 research_context 中的交接、方案和本人要求，按需查最新证据。直接回答任务，不复述背景。只在影响任务时说明冲突。用 /ros 主动查看进展，/ros-save 保存交接。',
+  '- 需要接续前次工作或核对研究进展时，用 research_context 查交接和当前方案，再查相关证据。独立分析时先看原始材料。只回答本次问题。/ros 查看进展，/ros-save 保存交接。',
   `- Commands: ${COMMAND_NAMES.map((name) => `/${name}`).join(' ')}.`,
 ].join('\n')
 
@@ -613,7 +613,6 @@ export function apply(rootCtx: Context, config?: unknown): void {
   // reads, and `/ros-project new` is the only thing that creates it.
   interface PromptContextLike {
     systemPrompt: {
-      context?(provider:{name:string; order:number; interpolate:false; text:(input:{session?:{id?:string}})=>string}):()=>void
       section(section: {
         name: string
         order: number
@@ -623,16 +622,6 @@ export function apply(rootCtx: Context, config?: unknown): void {
   }
   ctx.inject(['systemPrompt'], (promptCtx) => {
     const prompt = promptCtx as unknown as PromptContextLike
-    prompt.systemPrompt.context?.({
-      name:'research-os-progress',order:890,interpolate:false,
-      text:({session})=>{
-        if (!session?.id) return ''
-        try {
-          const path=workspacePathOf(ctx,settings,String(session.id))
-          return path && workspaceMode(path)==='enforced'?resumeContext(path,'workspace'):''
-        } catch { return '' }
-      },
-    })
     prompt.systemPrompt.section({
       name: 'research-os',
       order: 890,
@@ -1315,7 +1304,7 @@ export function registerResearchTools(host: {
       const context = await host.target(args)
       const requested = typeof args.skill === 'string' ? args.skill : ''
       const start = resolveSkillStart(host.catalog ?? loadCatalog(), requested)
-      const kernel = await buildContext(context.workspace, context.entry)
+      const kernel = await buildContext(context.workspace, context.entry, start.skill.name)
       const root = await rootOf(context.workspace, context.entry)
 
       // There is no approval to wait for: a skill's inputs are artifacts, and an

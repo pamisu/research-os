@@ -113,10 +113,6 @@ export async function readEvents(root: string, limit = 60): Promise<LedgerRead> 
   } catch {
     return { events: [], total: 0, malformed: 0, exists: false }
   }
-  return parseEvents(text,limit)
-}
-
-export function parseEvents(text:string, limit:number):LedgerRead {
   const lines = text.split('\n').filter((line) => line.trim() !== '')
   const events: LedgerEvent[] = []
   let malformed = 0

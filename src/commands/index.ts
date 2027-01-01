@@ -240,7 +240,7 @@ export function buildInstruction(skill: string, rawInput: string, context: Proje
     '',
     '── 内核事实（不要重新提问，直接用它）──',
     context.text,
-    '上述背景只用于核对，直接处理本次任务。除非本人要求查看进展或变化影响任务，不要重复汇报交接。',
+    '上述背景只用于核对。需要接续前次工作时调用 research_context 查交接，直接处理本次任务。除非本人要求查看进展或变化影响任务，不要重复汇报交接。',
     '',
     ...(brief === undefined ? [] : [brief, '']),
     '── 这一回合的权限 ──',
@@ -280,7 +280,7 @@ export function buildInstruction(skill: string, rawInput: string, context: Proje
     '方案不是阶段动作：任何阶段都能写 plan.md，版本由写入通道自动加一，不用回退；改完把 claims 按新版重签，证据保留原版本。',
     ...(skill === 'ros-save' ? [] : readOnly
       ? ['推荐里写到 /ros-pass、/ros-back、/ros-rule、/ros-project 时，只写给人敲，不要自己执行。']
-      : ['这一轮改过合同文件时，收工前提醒人类敲 /ros-save 记一份交接：下一个会话的开工简报会先带上它。']),
+      : ['这一轮改过合同文件时，收工前提醒人类敲 /ros-save 记一份交接，供以后按需查阅。']),
     '只认要求表中生效的本人原话。普通讨论、临时指令和设计选择不得升格为要求。/ros-rule 只读。新增须由本人输入 /ros-add-rule。',
   )
   return lines.join('\n')
@@ -862,7 +862,7 @@ export function registerCommands(registry: CommandsRegistry, host: CommandHost):
         } catch (error) {
           return { kind: 'error', text: targetErrorText(error) }
         }
-        const context = await buildContext(target.workspace, target.entry)
+        const context = await buildContext(target.workspace, target.entry, name)
         // Navigation may start a read-only discussion, never a stage turn.
         const armed = name === 'ros'
           ? resolveRouterSkill(invocation.rawInput, context.project.stage)

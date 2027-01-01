@@ -8,7 +8,7 @@
 做多少都在回复末尾报三行：这次写了什么、还缺什么、下一步（与 `/ros-next` 一致）。
 
 ## Do
-1. 调 `research_skill_start({skill: "ros-frame"})`；读现状：`plan.md` 与 `version`、`literature/survey.md`、`search-log.yaml`、`literature/novelty.md`、`comparisons/_targets.yaml`、`claims/claims.yaml`。简报里的 `handoff=` 行是上一轮留下的下一步与悬而未决，先看它再动手。
+1. 调 `research_skill_start({skill: "ros-frame"})`；读现状：`plan.md` 与 `version`、`literature/survey.md`、`search-log.yaml`、`literature/novelty.md`、`comparisons/_targets.yaml`、`claims/claims.yaml`。若要接续上次工作，调用 `research_context` 核对交接和当前证据。独立分析时先读原始材料。
 2. 定词 → `other/assets/glossary.md`（每条带来源），它是 `literature/survey.md` 的写入前提。往下走：术语库有来源列，没词的概念先进 `coined.md` 隔离。
 3. 调研前读 `../references/ros-lit-search.md`，先查会议和期刊，回到出版页核实，再补预印本。缺关键全文时直接附上链接，说明会影响哪个判断，请研究者提供。调研 → `literature/survey.md`，用 `cards/survey.yaml`。往下走：每条谱系有两个以上代表工作，每节的现象带分母。
 4. 缺口 → 同一文件的「缺口清单」节（同一张卡），检索分母落进 `search-log.yaml`。往下走：每条缺口有现象（数字与分母）、有谁试过失败在哪；共同遗漏要点名两篇以上在同一个点上漏；整节的检索分母（命中/筛后/纳入）与 `search-log.yaml` 对得上。

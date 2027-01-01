@@ -42,10 +42,6 @@ export interface RootInfo {
     readonly empty: boolean;
 }
 export declare function isProjectId(value: unknown): value is string;
-export declare function normalizeEntries(value: unknown, legacy: boolean, warnings: string[]): {
-    entries: ProjectEntry[];
-    valid: boolean;
-};
 /**
  * Read the workspace registry. A missing new registry falls back to the old
  * `research/projects.yaml` list without writing anything; the first mutation

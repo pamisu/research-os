@@ -13,7 +13,6 @@ import { readRewrite } from '../kernel/rebuild.js'
 import { violationsOf, type JsonSchemaNode } from '../kernel/tool-def.js'
 import type { AskDecision } from './confirmation.js'
 import { assertResearchTarget } from './scope.js'
-export { resumeContext } from '../kernel/resume.js'
 import { prepareDecision, type Review } from './proposal.js'
 import type { ReviewedRule } from '../commands/requirements.js'
 

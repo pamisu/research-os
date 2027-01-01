@@ -156,7 +156,7 @@ test('the write channel accepts a handoff and refuses one that cannot be read', 
   }
 })
 
-test('every skill start carries the handoff, not only /ros', async () => {
+test('explicit project context carries the handoff', async () => {
   const ws = await mkdtemp(join(tmpdir(), 'ros-handoff-ctx-'))
   try {
     await mkdir(join(ws, 'projects', 'p'), { recursive: true })

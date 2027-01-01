@@ -21,7 +21,7 @@ const src = resolve(here, '..', 'src')
 
 /** Interface bodies are top-level in these files; `}` at column 0 ends one. */
 function fieldsOf(file, name) {
-  const text = readFileSync(join(src, file), 'utf8')
+  const text = readFileSync(join(src, file), 'utf8').replaceAll('\r\n', '\n')
   const start = new RegExp(`export interface ${name} \\{\\n`).exec(text)
   if (start === null) return undefined
   const body = text.slice(start.index + start[0].length)

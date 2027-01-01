@@ -26,7 +26,7 @@
 - 改阶段、写裁决账、删项目文件都禁止。走不通的路线用 `research_retire` 清退，先写教训。
 
 ## Do
-1. 调 `research_skill_start({skill: "ros-rebuild"})`，拿内核简报。择要读：`stage`、`plan=` 版本、`missing`、`stale`、`audit_errors`、`handoff=`；再看重建清单，那是扫好的，不要重新 `ls`。
+1. 调 `research_skill_start({skill: "ros-rebuild"})`，拿内核简报。择要读：`stage`、`plan=` 版本、`missing`、`stale`、`audit_errors`。涉及交接时用 `research_context` 核对，再看重建清单，那是扫好的，不要重新 `ls`。
 2. 判当前阶段。当前段缺的合同文件要写实，按写作卡七节或对应卡片的形状写，不写占位。
 3. 读散落的材料：旧方案 `route-card.md`、`method/`、`decisions/`、`literature/`、`other/` 下的笔记。把其中仍然成立的判断搬进当前段的文件。
 4. 后段产物只搬不改写：发现旧预注册、旧结果、旧论文稿，要么带 `rebuilt_from` 原样搬过来并在回执里点名，要么判它死了，用 `research_retire` 清退。

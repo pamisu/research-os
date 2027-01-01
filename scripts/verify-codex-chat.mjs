@@ -32,7 +32,7 @@ async function run(trusted) {
  const closed=once(app,'close')
  const timer=setTimeout(()=>app.kill(),15000)
  const req=(id,method,params)=>app.stdin.write(JSON.stringify({id,method,params})+'\n')
- let threadId,display,routed=false,restored=false
+ let threadId,display,routed=false
  const call=(id,args)=>req(id,'mcpServer/tool/call',{threadId,server:'research_os',tool:'research_decide',arguments:args})
  try {
  app.stderr.resume()
@@ -51,20 +51,18 @@ async function run(trusted) {
   }
   if(m.id===3){
     threadId=m.result.thread.id
-    req(7,'turn/start',{threadId,input:[{type:'text',text:'/ros'}]})
+    req(7,'turn/start',{threadId,input:[{type:'text',text:'继续分析'}]})
   }
   if(m.method==='mcpServer/elicitation/request')throw Error('unexpected form')
   if(m.id===4){display=m.result.content[0].text; console.log(display);call(5,{event:'Stop',session:threadId,turn:'fixture',message:display,cwd:root})}
   if(m.id===5)req(6,'turn/start',{threadId,input:[{type:'text',text:'确认'}]})
   if(m.method==='hook/completed'){
     const details=JSON.stringify(m)
-    if(details.includes('静默接手') && details.includes('立题段完成'))restored=true
-    assert.doesNotMatch(details,/Research OS 会话入口|SKILL\.md/)
+    assert.doesNotMatch(details,/研究背景|立题段完成|Research OS 会话入口|SKILL\.md/)
     console.log(details.slice(-220))
   }
   if(m.method==='turn/completed'){
     if(routed)return
-    assert.ok(restored,'missing progress from project root')
     routed=true
     call(4,{directory:root,proposal:{action:'新增要求',items:['保留原始数据','明确数据来源'],scope:'数据集设计'}})
   }

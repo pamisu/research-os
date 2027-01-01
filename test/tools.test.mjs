@@ -644,28 +644,17 @@ plan_version: 1
 - 对照对象还没定，等人给三篇。
 `
 
-test('DSH only restores the selected project and withholds old suggestions after changes',async t=>{
+test('DSH prompt assembly registers no project snapshot',async t=>{
   const {ws,root}=await workspace()
   t.after(()=>rm(ws,{recursive:true,force:true}))
+  await writeFile(join(root,'handoff.md'),HANDOFF_DOC)
   const host=mockHost(ws)
   apply(host.ctx,{})
-  const context=()=>host.backgrounds[0].text({session:{id:'sess-1'}})
-  await writeFile(join(root,'handoff.md'),HANDOFF_DOC)
-  const event=JSON.stringify({ts:'2026-12-09T10:00:00Z',type:'artifact.write',generated:['experiments/e2/results.json']})
-  await writeFile(join(root,'ledger/events.jsonl'),(event+'\n').repeat(750)+'\n'+event+'\n')
-  assert.match(context(),/experiments\/e2\/results.json/)
-  assert.doesNotMatch(context(),/把缺口清单|对照对象还没定/)
-  const settings=join(ws,'.research-os')
-  await writeFile(join(settings,'paused'),'')
-  assert.equal(context(),'')
-  await rm(join(settings,'paused'))
-  await writeFile(join(settings,'registry.yaml'),'projects: [{id: p, root: projects/p}, {id: q, root: projects/q}]')
-  assert.equal(context(),'')
-  await writeFile(join(settings,'current.json'),JSON.stringify({project:'p'}))
-  assert.match(context(),/调研写完了/)
+  assert.deepEqual(host.backgrounds,[])
+  assert.doesNotMatch(host.sections[0].text({session:{id:'sess-1'}}),/调研写完了|缺口清单里/)
 })
 
-test('a session command writes handoff.md, and the next skill start carries it', async () => {
+test('handoff is available on demand and omitted from unrelated skill starts', async () => {
   resetPermits()
   const { ws } = await workspace()
   try {
@@ -691,16 +680,11 @@ test('a session command writes handoff.md, and the next skill start carries it',
     assert.match(write.text, /节检查：/)
     releaseTurn('sess-1', 11)
 
-    // Any skill start carries the previous session's handoff; that is what makes
-    // a new conversation seamless, and it is not conditional on remembering to ask.
     const start = await call('research_skill_start', { skill: 'ros-frame' })
-    assert.match(start.text, /handoff=2026-12-08 16:00 stage=frame/)
-    assert.match(start.text, /下一步：把缺口清单里缺的分母补上/)
-
-    const snapshot=host.backgrounds[0]
-    assert.equal(snapshot.interpolate,false)
-    assert.equal(snapshot.text({}),'')
-    assert.match(snapshot.text({session:{id:'sess-1'}}),/静默接手.*\n.*调研写完了/)
+    assert.doesNotMatch(start.text,/handoff=|调研写完了|缺口清单里/)
+    const details=await call('research_context',{})
+    assert.match(details.text,/调研写完了/)
+    assert.match(details.text,/下一步：把缺口清单里缺的分母补上/)
     assert.match((await invoke(host,'ros','').result).text,/调研写完了/)
     assert.match((await invoke(host,'ros','帮助').result).text,/ros-rebuild/)
     assert.equal(host.commands.has('ros-session'),false)

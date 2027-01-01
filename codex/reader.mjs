@@ -2631,9 +2631,6 @@ async function readHandoff(root) {
 			errors: []
 		};
 	}
-	return parseHandoff(text);
-}
-function parseHandoff(text) {
 	const front = splitFrontmatter(text);
 	if (!front.present) return {
 		handoff: null,
@@ -2748,9 +2745,6 @@ async function readEvents(root, limit = 60) {
 			exists: false
 		};
 	}
-	return parseEvents(text, limit);
-}
-function parseEvents(text, limit) {
 	const lines = text.split("\n").filter((line) => line.trim() !== "");
 	const events = [];
 	let malformed = 0;

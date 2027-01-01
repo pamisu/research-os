@@ -103,7 +103,6 @@ export interface ComparisonSet {
 }
 /** Version, date and presence of the single living plan. */
 export declare function readPlanState(root: string): Promise<PlanState>;
-export declare function parseRulings(data: unknown): Ruling[];
 /** Rulings are the human's words; a file that will not parse is loud, not silent. */
 export declare function readRulings(root: string): Promise<RulingLedger>;
 /**
